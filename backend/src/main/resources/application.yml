@@ -11,5 +11,22 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+app:
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+  auth:
+    issuer: hermes-agent-board
+    access-token-ttl-seconds: 900
+    refresh-token-ttl-days: 7
+    refresh-cookie-name: hermes_refresh_token
+    jwt-secret: ${JWT_SECRET:hermes-agent-board-dev-secret}
+    encryption-secret: ${APP_ENCRYPTION_SECRET:hermes-agent-board-encryption-key}
 server:
   port: 8080

@@ -14,4 +14,12 @@ insert into role(code) values ('OPERATOR');
 insert into role(code) values ('REVIEWER');
 
 insert into user_account(username, password_hash, role_code)
-values ('admin', 'admin123', 'ADMIN');
+values ('admin', '$2y$10$aCPFcSjCyFJsKN78tbHy0.bEP4sOGtXcxYzjINBU1VtV2s5iRbnv2', 'ADMIN');
+
+insert into user_account(username, password_hash, role_code)
+select 'operator', '$2y$10$xPVNCvTgNbEwaLzhkHzi9.Eed35hfe5ZRULJPdENsqmOrEYErLE7q', 'OPERATOR'
+where not exists (select 1 from user_account where username = 'operator');
+
+insert into user_account(username, password_hash, role_code)
+select 'reviewer', '$2y$10$AAar2RRXSVNym8GdJITtHOhuDHJ2NTLkvHblm.y.hnfaZAFpVcdsy', 'REVIEWER'
+where not exists (select 1 from user_account where username = 'reviewer');

@@ -31,4 +31,48 @@ public class MetricSnapshot {
 
   @Column(name = "cost_usd", nullable = false, precision = 12, scale = 2)
   private BigDecimal costUsd;
+
+  public Long getId() {
+    return id;
+  }
+
+  public LocalDate getMetricDate() {
+    return metricDate;
+  }
+
+  public void setMetricDate(LocalDate metricDate) {
+    this.metricDate = metricDate;
+  }
+
+  public Integer getRunningRuns() {
+    return runningRuns;
+  }
+
+  public void setRunningRuns(Integer runningRuns) {
+    this.runningRuns = runningRuns;
+  }
+
+  public Integer getBlockedRuns() {
+    return blockedRuns;
+  }
+
+  public void setBlockedRuns(Integer blockedRuns) {
+    this.blockedRuns = blockedRuns;
+  }
+
+  public BigDecimal getSuccessRate() {
+    return successRate;
+  }
+
+  public void setSuccessRate(BigDecimal successRate) {
+    this.successRate = successRate;
+  }
+
+  public BigDecimal getCostUsd() {
+    return costUsd;
+  }
+
+  public void setCostUsd(BigDecimal costUsd) {
+    this.costUsd = costUsd;
+  }
 }

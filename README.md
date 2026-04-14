@@ -19,3 +19,32 @@ Full-stack control plane for managing multiple Hermes nodes and profiles.
 
 - `local`: uses PostgreSQL on `localhost:5432`
 - `demo`: uses in-memory H2 for fast local startup when Docker is unavailable
+
+### Suggested Start Commands
+
+Backend with Docker-backed PostgreSQL:
+
+```bash
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Backend without Docker:
+
+```bash
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=demo
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Health check:
+
+```bash
+curl http://localhost:8080/actuator/health
+```

@@ -10,5 +10,9 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+app:
+  auth:
+    jwt-secret: test-hermes-agent-board-jwt-secret
+    encryption-secret: test-hermes-agent-board-encryption-secret
 server:
   port: 0

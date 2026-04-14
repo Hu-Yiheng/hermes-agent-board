@@ -26,9 +26,59 @@ public class RunEvent {
   @Column(name = "event_type", nullable = false, length = 64)
   private String eventType;
 
+  @Column(name = "event_category", nullable = false, length = 32)
+  private String eventCategory;
+
+  @Column(name = "event_level", nullable = false, length = 16)
+  private String eventLevel;
+
   @Column(nullable = false, length = 2000)
   private String message;
 
   @Column(name = "created_at", nullable = false)
   private LocalDateTime createdAt;
+
+  public String getEventType() {
+    return eventType;
+  }
+
+  public String getEventCategory() {
+    return eventCategory;
+  }
+
+  public String getEventLevel() {
+    return eventLevel;
+  }
+
+  public String getMessage() {
+    return message;
+  }
+
+  public LocalDateTime getCreatedAt() {
+    return createdAt;
+  }
+
+  public void setRun(Run run) {
+    this.run = run;
+  }
+
+  public void setEventType(String eventType) {
+    this.eventType = eventType;
+  }
+
+  public void setEventCategory(String eventCategory) {
+    this.eventCategory = eventCategory;
+  }
+
+  public void setEventLevel(String eventLevel) {
+    this.eventLevel = eventLevel;
+  }
+
+  public void setMessage(String message) {
+    this.message = message;
+  }
+
+  public void setCreatedAt(LocalDateTime createdAt) {
+    this.createdAt = createdAt;
+  }
 }

@@ -10,7 +10,7 @@
       </div>
       <nav class="nav-links">
         <RouterLink
-          v-for="item in navItems"
+          v-for="item in visibleNavItems"
           :key="item.path"
           :to="item.path"
           class="nav-link"
@@ -26,7 +26,10 @@
           <h1>Hermes Agent Board</h1>
           <p>Multi-node Hermes operations and review workspace</p>
         </div>
-        <el-tag type="success" effect="dark">P0 Scaffold</el-tag>
+        <div class="topbar-actions">
+          <el-tag type="success" effect="dark">{{ authStore.role || "Guest" }}</el-tag>
+          <el-button text type="primary" @click="handleLogout">Sign Out</el-button>
+        </div>
       </header>
       <section class="page-body">
         <RouterView />
@@ -36,14 +39,33 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import { useRouter } from "vue-router";
+import { useAuthStore } from "../stores/auth";
+import { logout } from "../services/auth";
+
+const router = useRouter();
+const authStore = useAuthStore();
+
 const navItems = [
-  { path: "/overview", label: "Overview" },
-  { path: "/board", label: "Board" },
-  { path: "/runs", label: "Runs" },
-  { path: "/review", label: "Review" },
-  { path: "/memory", label: "Memory" },
-  { path: "/analytics", label: "Analytics" },
-  { path: "/nodes", label: "Nodes / Profiles" },
-  { path: "/settings", label: "Settings" }
-];
+  { path: "/overview", label: "Overview", visible: () => true },
+  { path: "/board", label: "Board", visible: () => true },
+  { path: "/runs", label: "Runs", visible: () => true },
+  { path: "/review", label: "Review", visible: () => authStore.canViewReview },
+  { path: "/memory", label: "Memory", visible: () => authStore.canViewMemory },
+  { path: "/analytics", label: "Analytics", visible: () => true },
+  { path: "/nodes", label: "Nodes / Profiles", visible: () => authStore.canViewNodes },
+  { path: "/settings", label: "Settings", visible: () => authStore.canViewSettings }
+] as const;
+
+const visibleNavItems = computed(() => navItems.filter((item) => item.visible()));
+
+const handleLogout = async () => {
+  try {
+    await logout();
+  } finally {
+    authStore.clearSession();
+    await router.push("/login");
+  }
+};
 </script>

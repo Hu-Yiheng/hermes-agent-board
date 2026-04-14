@@ -25,18 +25,34 @@ public class Node {
   @Column(nullable = false, unique = true, length = 100)
   private String name;
 
+  @Column(length = 255)
+  private String description;
+
   @Column(name = "base_url", nullable = false, length = 255)
   private String baseUrl;
 
   @Column(name = "access_token", nullable = false, length = 255)
   private String accessToken;
 
+  @Column(nullable = false)
+  private boolean enabled = true;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 32)
   private NodeStatus status = NodeStatus.UNKNOWN;
 
+  @Column(name = "last_error", length = 1000)
+  private String lastError;
+
+  @Column(name = "last_ping_at")
+  private LocalDateTime lastPingAt;
+
   @Column(name = "last_synced_at")
   private LocalDateTime lastSyncedAt;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "connector_type", nullable = false, length = 32)
+  private NodeConnectorType connectorType = NodeConnectorType.HERMES_DASHBOARD;
 
   @OneToMany(mappedBy = "node", cascade = CascadeType.ALL, orphanRemoval = true)
   private List<Profile> profiles = new ArrayList<>();
@@ -51,6 +67,14 @@ public class Node {
 
   public void setName(String name) {
     this.name = name;
+  }
+
+  public String getDescription() {
+    return description;
+  }
+
+  public void setDescription(String description) {
+    this.description = description;
   }
 
   public String getBaseUrl() {
@@ -69,6 +93,14 @@ public class Node {
     this.accessToken = accessToken;
   }
 
+  public boolean isEnabled() {
+    return enabled;
+  }
+
+  public void setEnabled(boolean enabled) {
+    this.enabled = enabled;
+  }
+
   public NodeStatus getStatus() {
     return status;
   }
@@ -77,12 +109,36 @@ public class Node {
     this.status = status;
   }
 
+  public String getLastError() {
+    return lastError;
+  }
+
+  public void setLastError(String lastError) {
+    this.lastError = lastError;
+  }
+
+  public LocalDateTime getLastPingAt() {
+    return lastPingAt;
+  }
+
+  public void setLastPingAt(LocalDateTime lastPingAt) {
+    this.lastPingAt = lastPingAt;
+  }
+
   public LocalDateTime getLastSyncedAt() {
     return lastSyncedAt;
   }
 
   public void setLastSyncedAt(LocalDateTime lastSyncedAt) {
     this.lastSyncedAt = lastSyncedAt;
+  }
+
+  public NodeConnectorType getConnectorType() {
+    return connectorType;
+  }
+
+  public void setConnectorType(NodeConnectorType connectorType) {
+    this.connectorType = connectorType;
   }
 
   public List<Profile> getProfiles() {

@@ -26,6 +26,9 @@ public class Run {
   @JoinColumn(name = "profile_id")
   private Profile profile;
 
+  @Column(name = "external_run_id", nullable = false, length = 128)
+  private String externalRunId;
+
   @Column(nullable = false, length = 255)
   private String title;
 
@@ -39,11 +42,30 @@ public class Run {
   @Column(name = "finished_at")
   private LocalDateTime finishedAt;
 
+  @Column(name = "updated_at")
+  private LocalDateTime updatedAt;
+
   @Column(name = "blocker_reason", length = 255)
   private String blockerReason;
 
   public Long getId() {
     return id;
+  }
+
+  public Profile getProfile() {
+    return profile;
+  }
+
+  public void setProfile(Profile profile) {
+    this.profile = profile;
+  }
+
+  public String getExternalRunId() {
+    return externalRunId;
+  }
+
+  public void setExternalRunId(String externalRunId) {
+    this.externalRunId = externalRunId;
   }
 
   public String getTitle() {
@@ -76,6 +98,14 @@ public class Run {
 
   public void setFinishedAt(LocalDateTime finishedAt) {
     this.finishedAt = finishedAt;
+  }
+
+  public LocalDateTime getUpdatedAt() {
+    return updatedAt;
+  }
+
+  public void setUpdatedAt(LocalDateTime updatedAt) {
+    this.updatedAt = updatedAt;
   }
 
   public String getBlockerReason() {

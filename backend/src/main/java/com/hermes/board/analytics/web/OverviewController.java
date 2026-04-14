@@ -1,6 +1,8 @@
 package com.hermes.board.analytics.web;
 
+import com.hermes.board.analytics.service.AnalyticsService;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -9,14 +11,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/overview")
 public class OverviewController {
 
+  private final AnalyticsService analyticsService;
+
+  public OverviewController(AnalyticsService analyticsService) {
+    this.analyticsService = analyticsService;
+  }
+
   @GetMapping
+  @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'REVIEWER')")
   public Map<String, Object> overview() {
-    return Map.of(
-      "runningRuns", 0,
-      "blockedRuns", 0,
-      "pendingReviews", 0,
-      "successRate7d", 0,
-      "cost7dUsd", 0
-    );
+    analyticsService.refreshTodaySnapshot();
+    return analyticsService.overviewPayload();
   }
 }

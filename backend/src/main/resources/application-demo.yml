@@ -4,3 +4,7 @@ spring:
     username: sa
     password:
     driver-class-name: org.h2.Driver
+app:
+  auth:
+    jwt-secret: demo-hermes-agent-board-jwt-secret
+    encryption-secret: demo-hermes-agent-board-encryption-secret
