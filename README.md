@@ -1,0 +1,16 @@
+# Hermes Agent Board
+
+Full-stack control plane for managing multiple Hermes nodes and profiles.
+
+## Structure
+
+- `frontend/`: Vue 3 dashboard
+- `backend/`: Spring Boot control plane
+- `infra/`: local development infrastructure
+
+## Local Development
+
+1. Copy `.env.example` to `.env`
+2. Start infrastructure with `docker compose up -d`
+3. Start backend from `backend/`
+4. Start frontend from `frontend/`

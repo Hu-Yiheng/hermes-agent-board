@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+.idea/
+.vscode/
+.env
+frontend/.env
+frontend/.env.local
+backend/target/
+backend/.mvn/
+postgres-data/
+redis-data/

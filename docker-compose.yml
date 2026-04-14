@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: hermes-agent-board-postgres
+    environment:
+      POSTGRES_DB: hermes_agent_board
+      POSTGRES_USER: hermes
+      POSTGRES_PASSWORD: hermes
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    container_name: hermes-agent-board-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./redis-data:/data
