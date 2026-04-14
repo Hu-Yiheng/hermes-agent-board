@@ -134,6 +134,24 @@ a {
   line-height: 1.6;
 }
 
+.metric-label {
+  color: #64748b;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.metric-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.kanban-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+
 .login-shell {
   min-height: 100vh;
   display: grid;

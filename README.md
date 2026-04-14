@@ -14,3 +14,8 @@ Full-stack control plane for managing multiple Hermes nodes and profiles.
 2. Start infrastructure with `docker compose up -d`
 3. Start backend from `backend/`
 4. Start frontend from `frontend/`
+
+### Backend Profiles
+
+- `local`: uses PostgreSQL on `localhost:5432`
+- `demo`: uses in-memory H2 for fast local startup when Docker is unavailable
