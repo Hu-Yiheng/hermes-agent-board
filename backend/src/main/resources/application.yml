@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: hermes-agent-board
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/hermes_agent_board}
+    username: ${DB_USERNAME:hermes}
+    password: ${DB_PASSWORD:hermes}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+server:
+  port: 8080

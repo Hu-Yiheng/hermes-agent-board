@@ -1,0 +1,9 @@
+package com.hermes.board.auth.web;
+
+import jakarta.validation.constraints.NotBlank;
+
+public record LoginRequest(
+  @NotBlank String username,
+  @NotBlank String password
+) {
+}

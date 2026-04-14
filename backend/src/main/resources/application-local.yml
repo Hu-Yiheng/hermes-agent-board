@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/hermes_agent_board}
+    username: ${DB_USERNAME:hermes}
+    password: ${DB_PASSWORD:hermes}
