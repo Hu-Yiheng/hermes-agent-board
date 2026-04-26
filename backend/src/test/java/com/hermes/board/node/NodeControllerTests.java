@@ -162,4 +162,37 @@ class NodeControllerTests {
       .andExpect(jsonPath("$.syncedProfiles").value(1))
       .andExpect(jsonPath("$.profiles[0].profileKey").value("custom"));
   }
+
+  @Test
+  @WithMockUser(username = "operator", roles = "OPERATOR")
+  void syncAllReportsStageOutcomesEvenWhenUpstreamHasNoData() throws Exception {
+    String baseUrl = "http://127.0.0.1:" + httpServer.getAddress().getPort() + "/alt";
+
+    MvcResult create = mockMvc.perform(post("/api/nodes")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+          {
+            "name":"sync-all-node",
+            "description":"Real Hermes shape",
+            "baseUrl":"%s",
+            "accessToken":"local-token",
+            "enabled":true,
+            "connectorType":"HERMES_DASHBOARD",
+            "connectorConfig":"{\\"statusPaths\\":[\\"/custom/status\\"],\\"profilePaths\\":[\\"/custom/profiles\\"]}"
+          }
+        """.formatted(baseUrl)))
+      .andExpect(status().isCreated())
+      .andReturn();
+
+    long nodeId = objectMapper.readTree(create.getResponse().getContentAsString()).path("id").asLong();
+
+    mockMvc.perform(post("/api/nodes/{nodeId}/sync", nodeId))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.nodeId").value(nodeId))
+      .andExpect(jsonPath("$.stages.profiles").value("ok"))
+      .andExpect(jsonPath("$.stages.runs").value("ok"))
+      .andExpect(jsonPath("$.stages.memory").value("ok"))
+      .andExpect(jsonPath("$.stages.skills").value("ok"))
+      .andExpect(jsonPath("$.stages.automations").value("ok"));
+  }
 }

@@ -43,6 +43,8 @@ public class RestClientHermesConnector implements HermesConnector {
     "/skills?profile=%s"
   );
   private static final List<String> PROFILE_AUTOMATION_PATHS = List.of(
+    "/api/jobs",
+    "/api/cron/jobs",
     "/api/profiles/%s/cron",
     "/api/cron/jobs?profile=%s",
     "/profiles/%s/cron",
@@ -79,7 +81,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesProfileSnapshot> fetchProfiles(NodeConnectionSettings settings) {
-    JsonNode array = getFirstArray(settings, configuredPaths(settings, EndpointGroup.PROFILES, PROFILE_PATHS), "profiles", "data", "items");
+    JsonNode array = getFirstArrayOrEmpty(settings, configuredPaths(settings, EndpointGroup.PROFILES, PROFILE_PATHS), "profiles", "data", "items");
     List<HermesProfileSnapshot> profiles = new ArrayList<>();
     array.forEach(item -> {
       String profileKey = firstNonBlank(item, "profileKey", "key", "id", "name", "profile");
@@ -95,7 +97,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesRunSnapshot> fetchRuns(NodeConnectionSettings settings, Instant updatedAfter) {
-    JsonNode array = getFirstArray(settings, configuredPaths(settings, EndpointGroup.RUNS, RUNS_PATHS), "runs", "sessions", "data", "items");
+    JsonNode array = getFirstArrayOrEmpty(settings, configuredPaths(settings, EndpointGroup.RUNS, RUNS_PATHS), "runs", "sessions", "data", "items");
     List<HermesRunSnapshot> runs = new ArrayList<>();
     array.forEach(item -> {
       String externalRunId = firstNonBlank(item, "id", "runId", "sessionId", "externalId");
@@ -210,8 +212,8 @@ public class RestClientHermesConnector implements HermesConnector {
       automations.add(new HermesAutomationSnapshot(
         externalJobId,
         defaultIfBlank(firstNonBlank(item, "name", "title"), externalJobId),
-        defaultIfBlank(firstNonBlank(item, "schedule", "cron"), "*/30 * * * *"),
-        normalizeAutomationState(firstNonBlank(item, "state", "status")),
+        defaultIfBlank(firstSchedule(item), "*/30 * * * *"),
+        normalizeAutomationState(firstAutomationState(item)),
         firstNonBlank(item, "prompt", "command", "instruction"),
         firstNonBlank(item, "deliver", "delivery", "channel"),
         firstInstant(item, "lastRunAt", "last_run_at", "lastRun"),
@@ -571,6 +573,36 @@ public class RestClientHermesConnector implements HermesConnector {
     return events;
   }
 
+  private String firstSchedule(JsonNode item) {
+    String direct = firstNonBlank(item, "schedule_display", "scheduleDisplay", "cron");
+    if (direct != null) {
+      return direct;
+    }
+    JsonNode schedule = item.path("schedule");
+    if (!schedule.isMissingNode() && !schedule.isNull()) {
+      if (schedule.isTextual()) {
+        return schedule.asText();
+      }
+      return firstNonBlank(schedule, "expr", "expression", "display", "cron");
+    }
+    return null;
+  }
+
+  private String firstAutomationState(JsonNode item) {
+    String state = firstNonBlank(item, "state", "status");
+    Boolean enabled = firstBoolean(item, "enabled", "active");
+    if (Boolean.FALSE.equals(enabled)) {
+      return "PAUSED";
+    }
+    if (item.path("paused_at").isTextual() && !item.path("paused_at").asText().isBlank()) {
+      return "PAUSED";
+    }
+    if (state != null) {
+      return state;
+    }
+    return Boolean.TRUE.equals(enabled) ? "ACTIVE" : "ACTIVE";
+  }
+
   private String normalizeRunStatus(String value) {
     if (value == null) {
       return "RUNNING";
@@ -611,7 +643,7 @@ public class RestClientHermesConnector implements HermesConnector {
     }
     return switch (value.trim().toUpperCase()) {
       case "PAUSED", "DISABLED" -> "PAUSED";
-      case "BLOCKED", "ERROR" -> "BLOCKED";
+      case "BLOCKED", "ERROR", "FAILED" -> "BLOCKED";
       default -> "ACTIVE";
     };
   }

@@ -122,6 +122,10 @@ public class NodeService {
     HermesConnector connector = connectorFactory.create(node.getConnectorType());
     List<HermesConnector.HermesProfileSnapshot> snapshots = connector.fetchProfiles(connectionSettings(node));
 
+    if (snapshots.isEmpty() && profileRepository.findAllByNodeIdOrderByDisplayNameAsc(nodeId).isEmpty()) {
+      snapshots = List.of(new HermesConnector.HermesProfileSnapshot("default", "Default Profile", "READY"));
+    }
+
     snapshots.forEach(snapshot -> {
       Profile profile = profileRepository.findByNodeIdAndProfileKey(nodeId, snapshot.profileKey())
         .orElseGet(() -> {
