@@ -53,10 +53,20 @@ public class RestClientHermesConnector implements HermesConnector {
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
+  private final LocalFsHermesReader localFsReader;
 
-  public RestClientHermesConnector(RestClient.Builder restClientBuilder, ObjectMapper objectMapper) {
+  public RestClientHermesConnector(
+    RestClient.Builder restClientBuilder,
+    ObjectMapper objectMapper,
+    LocalFsHermesReader localFsReader
+  ) {
     this.restClient = restClientBuilder.build();
     this.objectMapper = objectMapper;
+    this.localFsReader = localFsReader;
+  }
+
+  private String localFsHome(NodeConnectionSettings settings) {
+    return parseConnectorConfig(settings.connectorConfig()).localFsHome();
   }
 
   @Override
@@ -99,6 +109,22 @@ public class RestClientHermesConnector implements HermesConnector {
   public List<HermesRunSnapshot> fetchRuns(NodeConnectionSettings settings, Instant updatedAfter) {
     JsonNode array = getFirstArrayOrEmpty(settings, configuredPaths(settings, EndpointGroup.RUNS, RUNS_PATHS), "runs", "sessions", "data", "items");
     List<HermesRunSnapshot> runs = new ArrayList<>();
+    if (!array.elements().hasNext()) {
+      String home = localFsHome(settings);
+      if (home != null && !home.isBlank()) {
+        List<HermesRunSnapshot> diskRuns = localFsReader.readSessions(home);
+        if (updatedAfter == null) {
+          return diskRuns;
+        }
+        List<HermesRunSnapshot> filtered = new ArrayList<>(diskRuns.size());
+        for (HermesRunSnapshot snapshot : diskRuns) {
+          if (snapshot.updatedAt() == null || !snapshot.updatedAt().isBefore(updatedAfter)) {
+            filtered.add(snapshot);
+          }
+        }
+        return filtered;
+      }
+    }
     array.forEach(item -> {
       String externalRunId = firstNonBlank(item, "id", "runId", "sessionId", "externalId");
       if (externalRunId == null) {
@@ -142,6 +168,12 @@ public class RestClientHermesConnector implements HermesConnector {
       "memory", "memories", "data", "items", "entries"
     );
     List<HermesMemorySnapshot> memories = new ArrayList<>();
+    if (!array.elements().hasNext()) {
+      String home = localFsHome(settings);
+      if (home != null && !home.isBlank()) {
+        return localFsReader.readMemories(home);
+      }
+    }
     array.forEach(item -> {
       String content = item.isTextual() ? item.asText() : firstNonBlank(item, "content", "text", "value", "memory", "summary");
       if (content == null || content.isBlank()) {
@@ -172,6 +204,12 @@ public class RestClientHermesConnector implements HermesConnector {
       "skills", "data", "items"
     );
     List<HermesSkillSnapshot> skills = new ArrayList<>();
+    if (!array.elements().hasNext()) {
+      String home = localFsHome(settings);
+      if (home != null && !home.isBlank()) {
+        return localFsReader.readSkills(home);
+      }
+    }
     array.forEach(item -> {
       String externalSkillId = firstNonBlank(item, "id", "skillId", "externalSkillId", "name");
       if (externalSkillId == null) {
@@ -699,10 +737,11 @@ public class RestClientHermesConnector implements HermesConnector {
     List<String> runRollbackPaths,
     List<String> profileMemoryPaths,
     List<String> profileSkillPaths,
-    List<String> profileAutomationPaths
+    List<String> profileAutomationPaths,
+    String localFsHome
   ) {
     static ConnectorConfig empty() {
-      return new ConnectorConfig(null, null, null, null, null, null, null, null, null, null);
+      return new ConnectorConfig(null, null, null, null, null, null, null, null, null, null, null);
     }
   }
 }
