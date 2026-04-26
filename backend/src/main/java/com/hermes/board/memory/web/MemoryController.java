@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -32,8 +33,10 @@ public class MemoryController {
   @GetMapping
   @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
   @Transactional(readOnly = true)
-  public List<MemoryEntryResponse> listMemoryEntries() {
+  public List<MemoryEntryResponse> listMemoryEntries(@RequestParam(required = false) String status) {
+    String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase();
     return memoryEntryRepository.findAllByOrderByUpdatedAtDesc().stream()
+      .filter(entry -> filter == null || filter.equals(entry.getStatus()))
       .map(this::toResponse)
       .toList();
   }
@@ -50,6 +53,9 @@ public class MemoryController {
     }
     if (request.status() != null && !request.status().isBlank()) {
       memoryEntry.setStatus(request.status().toUpperCase());
+    }
+    if (request.pinned() != null) {
+      memoryEntry.setPinned(request.pinned());
     }
     memoryEntry.setUpdatedAt(LocalDateTime.now());
 
@@ -68,7 +74,19 @@ public class MemoryController {
   @PostMapping("/{memoryId}/archive")
   @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
   public MemoryEntryResponse archive(@PathVariable Long memoryId) {
-    return update(memoryId, new UpdateMemoryEntryRequest(null, "ARCHIVED"));
+    return update(memoryId, new UpdateMemoryEntryRequest(null, "ARCHIVED", null));
+  }
+
+  @PostMapping("/{memoryId}/pin")
+  @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
+  public MemoryEntryResponse pin(@PathVariable Long memoryId) {
+    return update(memoryId, new UpdateMemoryEntryRequest(null, null, true));
+  }
+
+  @PostMapping("/{memoryId}/unpin")
+  @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
+  public MemoryEntryResponse unpin(@PathVariable Long memoryId) {
+    return update(memoryId, new UpdateMemoryEntryRequest(null, null, false));
   }
 
   private MemoryEntryResponse toResponse(MemoryEntry memoryEntry) {
@@ -79,6 +97,11 @@ public class MemoryController {
       memoryEntry.getContent(),
       memoryEntry.getStatus(),
       memoryEntry.getSource(),
+      memoryEntry.getHitCount30d(),
+      memoryEntry.getUsefulnessScore(),
+      memoryEntry.getLastHitAt(),
+      memoryEntry.isPinned(),
+      memoryEntry.isStale(),
       memoryEntry.getUpdatedAt()
     );
   }

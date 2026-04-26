@@ -32,6 +32,21 @@ public class MetricSnapshot {
   @Column(name = "cost_usd", nullable = false, precision = 12, scale = 2)
   private BigDecimal costUsd;
 
+  @Column(name = "total_runs", nullable = false)
+  private Integer totalRuns = 0;
+
+  @Column(name = "succeeded_runs", nullable = false)
+  private Integer succeededRuns = 0;
+
+  @Column(name = "failed_runs", nullable = false)
+  private Integer failedRuns = 0;
+
+  @Column(name = "takeover_runs", nullable = false)
+  private Integer takeoverRuns = 0;
+
+  @Column(name = "cost_per_success", precision = 12, scale = 4)
+  private BigDecimal costPerSuccess;
+
   public Long getId() {
     return id;
   }
@@ -74,5 +89,45 @@ public class MetricSnapshot {
 
   public void setCostUsd(BigDecimal costUsd) {
     this.costUsd = costUsd;
+  }
+
+  public Integer getTotalRuns() {
+    return totalRuns;
+  }
+
+  public void setTotalRuns(Integer totalRuns) {
+    this.totalRuns = totalRuns;
+  }
+
+  public Integer getSucceededRuns() {
+    return succeededRuns;
+  }
+
+  public void setSucceededRuns(Integer succeededRuns) {
+    this.succeededRuns = succeededRuns;
+  }
+
+  public Integer getFailedRuns() {
+    return failedRuns;
+  }
+
+  public void setFailedRuns(Integer failedRuns) {
+    this.failedRuns = failedRuns;
+  }
+
+  public Integer getTakeoverRuns() {
+    return takeoverRuns;
+  }
+
+  public void setTakeoverRuns(Integer takeoverRuns) {
+    this.takeoverRuns = takeoverRuns;
+  }
+
+  public BigDecimal getCostPerSuccess() {
+    return costPerSuccess;
+  }
+
+  public void setCostPerSuccess(BigDecimal costPerSuccess) {
+    this.costPerSuccess = costPerSuccess;
   }
 }

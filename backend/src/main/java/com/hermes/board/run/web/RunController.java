@@ -1,8 +1,6 @@
 package com.hermes.board.run.web;
 
 import com.hermes.board.run.domain.Run;
-import com.hermes.board.run.domain.RunCheckpoint;
-import com.hermes.board.run.domain.RunEvent;
 import com.hermes.board.run.repository.RunCheckpointRepository;
 import com.hermes.board.run.repository.RunEventRepository;
 import com.hermes.board.run.repository.RunRepository;
@@ -16,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,6 +50,7 @@ public class RunController {
     @RequestParam(required = false) Long profileId,
     @RequestParam(required = false) String status,
     @RequestParam(required = false) String keyword,
+    @RequestParam(required = false) Boolean needsReview,
     @RequestParam(defaultValue = "0") int page,
     @RequestParam(defaultValue = "20") int size
   ) {
@@ -79,23 +79,14 @@ public class RunController {
       ));
     }
 
+    if (Boolean.TRUE.equals(needsReview)) {
+      specification = specification.and((root, query, builder) -> builder.isTrue(root.get("needsReview")));
+    }
+
     var resultPage = runRepository.findAll(specification, PageRequest.of(page, size));
 
     List<RunSummaryResponse> items = resultPage.getContent().stream()
-      .map(run -> new RunSummaryResponse(
-        run.getId(),
-        run.getExternalRunId(),
-        run.getProfile() != null && run.getProfile().getNode() != null ? run.getProfile().getNode().getId() : null,
-        run.getProfile() != null && run.getProfile().getNode() != null ? run.getProfile().getNode().getName() : null,
-        run.getProfile() != null ? run.getProfile().getId() : null,
-        run.getProfile() != null ? run.getProfile().getDisplayName() : null,
-        run.getTitle(),
-        run.getStatus().name(),
-        run.getBlockerReason(),
-        run.getStartedAt(),
-        run.getFinishedAt(),
-        run.getUpdatedAt()
-      ))
+      .map(this::toSummary)
       .toList();
 
     return new RunListResponse(items, resultPage.getTotalElements(), page, size);
@@ -133,10 +124,57 @@ public class RunController {
       run.getBlockerReason(),
       run.getProfile() != null && run.getProfile().getNode() != null ? run.getProfile().getNode().getName() : null,
       run.getProfile() != null ? run.getProfile().getDisplayName() : null,
+      run.getSourcePlatform(),
+      run.getModel(),
+      run.getProvider(),
+      run.getDurationMs(),
+      run.getToolCallCount(),
+      run.getChildRunCount(),
+      run.getEstimatedCostUsd(),
+      run.getFailureStage(),
+      run.getRootCauseCategory(),
+      run.isHasCheckpoint(),
+      run.isNeedsReview(),
+      run.getStartedAt(),
+      run.getFinishedAt(),
       run.getUpdatedAt() == null ? LocalDateTime.now() : run.getUpdatedAt(),
       timeline,
       logs,
       checkpoints
+    );
+  }
+
+  @PostMapping("/{runId}/checkpoints/{checkpointId}/rollback")
+  @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
+  public void rollback(@PathVariable Long runId, @PathVariable String checkpointId) {
+    runSyncService.rollbackCheckpoint(runId, checkpointId);
+  }
+
+  private RunSummaryResponse toSummary(Run run) {
+    return new RunSummaryResponse(
+      run.getId(),
+      run.getExternalRunId(),
+      run.getProfile() != null && run.getProfile().getNode() != null ? run.getProfile().getNode().getId() : null,
+      run.getProfile() != null && run.getProfile().getNode() != null ? run.getProfile().getNode().getName() : null,
+      run.getProfile() != null ? run.getProfile().getId() : null,
+      run.getProfile() != null ? run.getProfile().getDisplayName() : null,
+      run.getTitle(),
+      run.getStatus().name(),
+      run.getBlockerReason(),
+      run.getSourcePlatform(),
+      run.getModel(),
+      run.getProvider(),
+      run.getDurationMs(),
+      run.getToolCallCount(),
+      run.getChildRunCount(),
+      run.getEstimatedCostUsd(),
+      run.getFailureStage(),
+      run.getRootCauseCategory(),
+      run.isHasCheckpoint(),
+      run.isNeedsReview(),
+      run.getStartedAt(),
+      run.getFinishedAt(),
+      run.getUpdatedAt()
     );
   }
 }

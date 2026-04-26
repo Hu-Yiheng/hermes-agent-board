@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -47,6 +48,39 @@ public class Run {
 
   @Column(name = "blocker_reason", length = 255)
   private String blockerReason;
+
+  @Column(name = "source_platform", length = 64)
+  private String sourcePlatform;
+
+  @Column(length = 64)
+  private String model;
+
+  @Column(length = 64)
+  private String provider;
+
+  @Column(name = "duration_ms")
+  private Long durationMs;
+
+  @Column(name = "tool_call_count")
+  private Integer toolCallCount;
+
+  @Column(name = "child_run_count")
+  private Integer childRunCount;
+
+  @Column(name = "estimated_cost_usd", precision = 12, scale = 4)
+  private BigDecimal estimatedCostUsd;
+
+  @Column(name = "failure_stage", length = 128)
+  private String failureStage;
+
+  @Column(name = "root_cause_category", length = 64)
+  private String rootCauseCategory;
+
+  @Column(name = "has_checkpoint", nullable = false)
+  private boolean hasCheckpoint;
+
+  @Column(name = "needs_review", nullable = false)
+  private boolean needsReview;
 
   public Long getId() {
     return id;
@@ -114,5 +148,93 @@ public class Run {
 
   public void setBlockerReason(String blockerReason) {
     this.blockerReason = blockerReason;
+  }
+
+  public String getSourcePlatform() {
+    return sourcePlatform;
+  }
+
+  public void setSourcePlatform(String sourcePlatform) {
+    this.sourcePlatform = sourcePlatform;
+  }
+
+  public String getModel() {
+    return model;
+  }
+
+  public void setModel(String model) {
+    this.model = model;
+  }
+
+  public String getProvider() {
+    return provider;
+  }
+
+  public void setProvider(String provider) {
+    this.provider = provider;
+  }
+
+  public Long getDurationMs() {
+    return durationMs;
+  }
+
+  public void setDurationMs(Long durationMs) {
+    this.durationMs = durationMs;
+  }
+
+  public Integer getToolCallCount() {
+    return toolCallCount;
+  }
+
+  public void setToolCallCount(Integer toolCallCount) {
+    this.toolCallCount = toolCallCount;
+  }
+
+  public Integer getChildRunCount() {
+    return childRunCount;
+  }
+
+  public void setChildRunCount(Integer childRunCount) {
+    this.childRunCount = childRunCount;
+  }
+
+  public BigDecimal getEstimatedCostUsd() {
+    return estimatedCostUsd;
+  }
+
+  public void setEstimatedCostUsd(BigDecimal estimatedCostUsd) {
+    this.estimatedCostUsd = estimatedCostUsd;
+  }
+
+  public String getFailureStage() {
+    return failureStage;
+  }
+
+  public void setFailureStage(String failureStage) {
+    this.failureStage = failureStage;
+  }
+
+  public String getRootCauseCategory() {
+    return rootCauseCategory;
+  }
+
+  public void setRootCauseCategory(String rootCauseCategory) {
+    this.rootCauseCategory = rootCauseCategory;
+  }
+
+  public boolean isHasCheckpoint() {
+    return hasCheckpoint;
+  }
+
+  public void setHasCheckpoint(boolean hasCheckpoint) {
+    this.hasCheckpoint = hasCheckpoint;
+  }
+
+  public boolean isNeedsReview() {
+    return needsReview;
+  }
+
+  public void setNeedsReview(boolean needsReview) {
+    this.needsReview = needsReview;
   }
 }

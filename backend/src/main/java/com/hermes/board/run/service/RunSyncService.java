@@ -94,6 +94,18 @@ public class RunSyncService {
       run.setFinishedAt(toLocalDateTime(snapshot.finishedAt(), null));
       run.setUpdatedAt(toLocalDateTime(snapshot.updatedAt(), LocalDateTime.now(clock)));
       run.setBlockerReason(snapshot.blockerReason());
+      run.setSourcePlatform(snapshot.sourcePlatform());
+      run.setModel(snapshot.model());
+      run.setProvider(snapshot.provider());
+      run.setDurationMs(snapshot.durationMs() != null ? snapshot.durationMs() : computeDuration(snapshot.startedAt(), snapshot.finishedAt()));
+      run.setToolCallCount(snapshot.toolCallCount());
+      run.setChildRunCount(snapshot.childRunCount());
+      run.setEstimatedCostUsd(snapshot.estimatedCostUsd());
+      run.setFailureStage(snapshot.failureStage());
+      run.setRootCauseCategory(snapshot.rootCauseCategory());
+      if (Boolean.TRUE.equals(snapshot.takeover()) || run.getStatus() == RunStatus.FAILED || run.getStatus() == RunStatus.BLOCKED) {
+        run.setNeedsReview(true);
+      }
       runRepository.save(run);
 
       Instant candidateCursor = latestSnapshotInstant(snapshot);
@@ -158,6 +170,23 @@ public class RunSyncService {
       runCheckpoint.setSummary(checkpoint.summary());
       runCheckpointRepository.save(runCheckpoint);
     });
+
+    run.setHasCheckpoint(!checkpoints.isEmpty());
+  }
+
+  @Transactional
+  public void rollbackCheckpoint(Long runId, String externalCheckpointId) {
+    Run run = runRepository.findById(runId)
+      .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Run not found"));
+    Node node = run.getProfile().getNode();
+    HermesConnector connector = connectorFactory.create(node.getConnectorType());
+    HermesConnector.NodeConnectionSettings settings = new HermesConnector.NodeConnectionSettings(
+      node.getId(),
+      node.getBaseUrl(),
+      secretCipher.decrypt(node.getAccessToken()),
+      node.getConnectorConfig()
+    );
+    connector.rollbackCheckpoint(settings, run.getExternalRunId(), externalCheckpointId);
   }
 
   private Profile resolveProfile(Node node, HermesConnector.HermesRunSnapshot snapshot) {
@@ -178,6 +207,14 @@ public class RunSyncService {
       .filter(Objects::nonNull)
       .max(Comparator.naturalOrder())
       .orElse(null);
+  }
+
+  private Long computeDuration(Instant startedAt, Instant finishedAt) {
+    if (startedAt == null || finishedAt == null) {
+      return null;
+    }
+    long millis = finishedAt.toEpochMilli() - startedAt.toEpochMilli();
+    return millis < 0 ? null : millis;
   }
 
   private LocalDateTime toLocalDateTime(Instant instant, LocalDateTime fallback) {

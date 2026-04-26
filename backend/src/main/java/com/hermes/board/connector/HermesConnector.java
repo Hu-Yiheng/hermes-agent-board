@@ -1,5 +1,6 @@
 package com.hermes.board.connector;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -13,11 +14,17 @@ public interface HermesConnector {
 
   List<HermesMemorySnapshot> fetchMemoryEntries(NodeConnectionSettings settings, String profileKey);
 
+  List<HermesSkillSnapshot> fetchSkills(NodeConnectionSettings settings, String profileKey);
+
+  List<HermesAutomationSnapshot> fetchAutomations(NodeConnectionSettings settings, String profileKey);
+
   HermesRunDetailSnapshot fetchRunDetail(NodeConnectionSettings settings, String externalRunId);
 
   List<HermesLogEntry> fetchRunLogs(NodeConnectionSettings settings, String externalRunId);
 
   List<HermesCheckpointSnapshot> fetchRunCheckpoints(NodeConnectionSettings settings, String externalRunId);
+
+  void rollbackCheckpoint(NodeConnectionSettings settings, String externalRunId, String checkpointId);
 
   record NodeConnectionSettings(
     Long nodeId,
@@ -48,7 +55,17 @@ public interface HermesConnector {
     Instant startedAt,
     Instant finishedAt,
     Instant updatedAt,
-    String blockerReason
+    String blockerReason,
+    String sourcePlatform,
+    String model,
+    String provider,
+    Long durationMs,
+    Integer toolCallCount,
+    Integer childRunCount,
+    BigDecimal estimatedCostUsd,
+    String failureStage,
+    String rootCauseCategory,
+    Boolean takeover
   ) {
   }
 
@@ -87,7 +104,45 @@ public interface HermesConnector {
     String status,
     String source,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    Integer hitCount,
+    BigDecimal usefulnessScore,
+    Instant lastHitAt
+  ) {
+  }
+
+  record HermesSkillSnapshot(
+    String externalSkillId,
+    String name,
+    String category,
+    String description,
+    String sourceType,
+    Boolean enabled,
+    Integer version,
+    Instant lastUsedAt,
+    Integer useCount7d,
+    Integer useCount30d,
+    BigDecimal successRate30d,
+    Integer avgDurationSavedSec,
+    BigDecimal avgCostSavedUsd
+  ) {
+  }
+
+  record HermesAutomationSnapshot(
+    String externalJobId,
+    String name,
+    String schedule,
+    String state,
+    String prompt,
+    String deliver,
+    Instant lastRunAt,
+    Instant nextRunAt,
+    BigDecimal successRate30d,
+    Long avgDurationMs,
+    BigDecimal avgCostUsd,
+    Integer selfContainedScore,
+    Integer deliveryHealth,
+    Integer overlapRisk
   ) {
   }
 }

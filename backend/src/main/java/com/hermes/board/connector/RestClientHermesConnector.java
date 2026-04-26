@@ -3,6 +3,7 @@ package com.hermes.board.connector;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -12,7 +13,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.HexFormat;
 import java.net.URLEncoder;
 import org.springframework.stereotype.Component;
@@ -29,11 +29,24 @@ public class RestClientHermesConnector implements HermesConnector {
   private static final List<String> RUN_DETAIL_PATHS = List.of("/api/runs/%s", "/api/sessions/%s");
   private static final List<String> RUN_LOGS_PATHS = List.of("/api/runs/%s/logs", "/api/sessions/%s/logs");
   private static final List<String> RUN_CHECKPOINT_PATHS = List.of("/api/runs/%s/checkpoints", "/api/sessions/%s/checkpoints");
+  private static final List<String> RUN_ROLLBACK_PATHS = List.of("/api/runs/%s/checkpoints/%s/rollback", "/api/sessions/%s/checkpoints/%s/rollback");
   private static final List<String> PROFILE_MEMORY_PATHS = List.of(
     "/api/profiles/%s/memory",
     "/profiles/%s/memory",
     "/api/memory?profile=%s",
     "/memory?profile=%s"
+  );
+  private static final List<String> PROFILE_SKILL_PATHS = List.of(
+    "/api/profiles/%s/skills",
+    "/api/skills?profile=%s",
+    "/profiles/%s/skills",
+    "/skills?profile=%s"
+  );
+  private static final List<String> PROFILE_AUTOMATION_PATHS = List.of(
+    "/api/profiles/%s/cron",
+    "/api/cron/jobs?profile=%s",
+    "/profiles/%s/cron",
+    "/cron/jobs?profile=%s"
   );
 
   private final RestClient restClient;
@@ -103,7 +116,17 @@ public class RestClientHermesConnector implements HermesConnector {
         firstInstant(item, "startedAt", "started_at", "createdAt", "created_at"),
         firstInstant(item, "finishedAt", "finished_at", "completedAt", "completed_at", "endedAt", "ended_at"),
         updatedAt,
-        firstNonBlank(item, "blockerReason", "error", "reason")
+        firstNonBlank(item, "blockerReason", "error", "reason"),
+        firstNonBlank(item, "sourcePlatform", "source", "platform", "channel"),
+        firstNonBlank(item, "model"),
+        firstNonBlank(item, "provider"),
+        firstLong(item, "durationMs", "duration_ms", "elapsedMs"),
+        firstInt(item, "toolCallCount", "tool_call_count", "toolCalls"),
+        firstInt(item, "childRunCount", "child_run_count", "subRuns"),
+        firstDecimal(item, "estimatedCostUsd", "estimated_cost_usd", "costUsd", "cost_usd", "cost"),
+        firstNonBlank(item, "failureStage", "failure_stage"),
+        firstNonBlank(item, "rootCauseCategory", "root_cause_category", "errorCategory"),
+        firstBoolean(item, "humanTakeover", "takeover", "needsHuman")
       ));
     });
     return runs;
@@ -130,10 +153,78 @@ public class RestClientHermesConnector implements HermesConnector {
         normalizeMemoryStatus(firstNonBlank(item, "status", "state", "type")),
         source,
         firstInstant(item, "createdAt", "created_at", "timestamp"),
-        firstInstant(item, "updatedAt", "updated_at", "modifiedAt")
+        firstInstant(item, "updatedAt", "updated_at", "modifiedAt"),
+        firstInt(item, "hitCount30d", "hit_count_30d", "hitCount", "hits"),
+        firstDecimal(item, "usefulnessScore", "usefulness_score", "score"),
+        firstInstant(item, "lastHitAt", "last_hit_at", "lastUsedAt")
       ));
     });
     return memories;
+  }
+
+  @Override
+  public List<HermesSkillSnapshot> fetchSkills(NodeConnectionSettings settings, String profileKey) {
+    JsonNode array = getFirstArrayOrEmpty(
+      settings,
+      format(configuredPaths(settings, EndpointGroup.PROFILE_SKILLS, PROFILE_SKILL_PATHS), urlEncode(profileKey)),
+      "skills", "data", "items"
+    );
+    List<HermesSkillSnapshot> skills = new ArrayList<>();
+    array.forEach(item -> {
+      String externalSkillId = firstNonBlank(item, "id", "skillId", "externalSkillId", "name");
+      if (externalSkillId == null) {
+        return;
+      }
+      skills.add(new HermesSkillSnapshot(
+        externalSkillId,
+        defaultIfBlank(firstNonBlank(item, "name", "title"), externalSkillId),
+        defaultIfBlank(firstNonBlank(item, "category", "tag"), "general"),
+        firstNonBlank(item, "description", "summary"),
+        defaultIfBlank(firstNonBlank(item, "sourceType", "source", "origin"), "bundled"),
+        firstBoolean(item, "enabled", "active"),
+        firstInt(item, "version", "rev"),
+        firstInstant(item, "lastUsedAt", "last_used_at", "lastUsed"),
+        firstInt(item, "useCount7d", "use_count_7d", "uses7d"),
+        firstInt(item, "useCount30d", "use_count_30d", "uses30d"),
+        firstDecimal(item, "successRate30d", "success_rate_30d", "successRate"),
+        firstInt(item, "avgDurationSavedSec", "avg_duration_saved_sec"),
+        firstDecimal(item, "avgCostSavedUsd", "avg_cost_saved_usd")
+      ));
+    });
+    return skills;
+  }
+
+  @Override
+  public List<HermesAutomationSnapshot> fetchAutomations(NodeConnectionSettings settings, String profileKey) {
+    JsonNode array = getFirstArrayOrEmpty(
+      settings,
+      format(configuredPaths(settings, EndpointGroup.PROFILE_AUTOMATIONS, PROFILE_AUTOMATION_PATHS), urlEncode(profileKey)),
+      "jobs", "automations", "cron", "data", "items"
+    );
+    List<HermesAutomationSnapshot> automations = new ArrayList<>();
+    array.forEach(item -> {
+      String externalJobId = firstNonBlank(item, "id", "jobId", "cronId");
+      if (externalJobId == null) {
+        return;
+      }
+      automations.add(new HermesAutomationSnapshot(
+        externalJobId,
+        defaultIfBlank(firstNonBlank(item, "name", "title"), externalJobId),
+        defaultIfBlank(firstNonBlank(item, "schedule", "cron"), "*/30 * * * *"),
+        normalizeAutomationState(firstNonBlank(item, "state", "status")),
+        firstNonBlank(item, "prompt", "command", "instruction"),
+        firstNonBlank(item, "deliver", "delivery", "channel"),
+        firstInstant(item, "lastRunAt", "last_run_at", "lastRun"),
+        firstInstant(item, "nextRunAt", "next_run_at", "nextRun"),
+        firstDecimal(item, "successRate30d", "success_rate_30d", "successRate"),
+        firstLong(item, "avgDurationMs", "avg_duration_ms"),
+        firstDecimal(item, "avgCostUsd", "avg_cost_usd"),
+        firstInt(item, "selfContainedScore", "self_contained_score"),
+        firstInt(item, "deliveryHealth", "delivery_health"),
+        firstInt(item, "overlapRisk", "overlap_risk")
+      ));
+    });
+    return automations;
   }
 
   @Override
@@ -176,6 +267,22 @@ public class RestClientHermesConnector implements HermesConnector {
     return checkpoints;
   }
 
+  @Override
+  public void rollbackCheckpoint(NodeConnectionSettings settings, String externalRunId, String checkpointId) {
+    HermesConnectorException lastException = null;
+    for (String template : configuredPaths(settings, EndpointGroup.RUN_ROLLBACK, RUN_ROLLBACK_PATHS)) {
+      try {
+        post(settings, template.formatted(externalRunId, urlEncode(checkpointId)));
+        return;
+      } catch (HermesConnectorException exception) {
+        lastException = exception;
+      }
+    }
+    if (lastException != null) {
+      throw lastException;
+    }
+  }
+
   private JsonNode getFirstArray(NodeConnectionSettings settings, List<String> paths, String... nestedKeys) {
     HermesConnectorException lastException = null;
     for (String path : paths) {
@@ -207,7 +314,7 @@ public class RestClientHermesConnector implements HermesConnector {
         JsonNode response = get(settings, path);
         return extractArray(response, nestedKeys);
       } catch (HermesConnectorException exception) {
-        // Memory endpoints are optional on some Hermes deployments.
+        // Optional endpoints, fall through.
       }
     }
     return objectMapper.createArrayNode();
@@ -234,6 +341,25 @@ public class RestClientHermesConnector implements HermesConnector {
       throw new HermesConnectorException(exception.getMessage(), exception);
     } catch (Exception exception) {
       throw new HermesConnectorException("Failed to parse Hermes response", exception);
+    }
+  }
+
+  private void post(NodeConnectionSettings settings, String path) {
+    try {
+      restClient.post()
+        .uri(resolveUrl(settings.baseUrl(), path))
+        .headers(headers -> {
+          if (settings.accessToken() != null && !settings.accessToken().isBlank()) {
+            headers.setBearerAuth(settings.accessToken());
+            headers.set("X-API-Key", settings.accessToken());
+          }
+        })
+        .retrieve()
+        .toBodilessEntity();
+    } catch (RestClientResponseException | ResourceAccessException exception) {
+      throw new HermesConnectorException(exception.getMessage(), exception);
+    } catch (Exception exception) {
+      throw new HermesConnectorException("Failed to call Hermes", exception);
     }
   }
 
@@ -265,7 +391,10 @@ public class RestClientHermesConnector implements HermesConnector {
       case RUN_DETAIL -> config.runDetailPaths();
       case RUN_LOGS -> config.runLogsPaths();
       case RUN_CHECKPOINTS -> config.runCheckpointPaths();
+      case RUN_ROLLBACK -> config.runRollbackPaths();
       case PROFILE_MEMORY -> config.profileMemoryPaths();
+      case PROFILE_SKILLS -> config.profileSkillPaths();
+      case PROFILE_AUTOMATIONS -> config.profileAutomationPaths();
     };
     return overrides == null || overrides.isEmpty() ? defaults : overrides;
   }
@@ -321,6 +450,75 @@ public class RestClientHermesConnector implements HermesConnector {
           return OffsetDateTime.parse(value).toInstant();
         } catch (DateTimeParseException ignoredAgain) {
           // Keep trying.
+        }
+      }
+    }
+    return null;
+  }
+
+  private Long firstLong(JsonNode node, String... fields) {
+    if (node == null) {
+      return null;
+    }
+    for (String field : fields) {
+      JsonNode value = node.path(field);
+      if (value.isNumber()) {
+        return value.asLong();
+      }
+      String text = firstNonBlank(node, field);
+      if (text != null) {
+        try {
+          return Long.parseLong(text);
+        } catch (NumberFormatException ignored) {
+          // Keep trying.
+        }
+      }
+    }
+    return null;
+  }
+
+  private Integer firstInt(JsonNode node, String... fields) {
+    Long value = firstLong(node, fields);
+    return value == null ? null : value.intValue();
+  }
+
+  private BigDecimal firstDecimal(JsonNode node, String... fields) {
+    if (node == null) {
+      return null;
+    }
+    for (String field : fields) {
+      JsonNode value = node.path(field);
+      if (value.isNumber()) {
+        return value.decimalValue();
+      }
+      String text = firstNonBlank(node, field);
+      if (text != null) {
+        try {
+          return new BigDecimal(text);
+        } catch (NumberFormatException ignored) {
+          // Keep trying.
+        }
+      }
+    }
+    return null;
+  }
+
+  private Boolean firstBoolean(JsonNode node, String... fields) {
+    if (node == null) {
+      return null;
+    }
+    for (String field : fields) {
+      JsonNode value = node.path(field);
+      if (value.isBoolean()) {
+        return value.asBoolean();
+      }
+      String text = firstNonBlank(node, field);
+      if (text != null) {
+        if ("true".equalsIgnoreCase(text) || "yes".equalsIgnoreCase(text)) {
+          return true;
+        }
+        if ("false".equalsIgnoreCase(text) || "no".equalsIgnoreCase(text)) {
+          return false;
         }
       }
     }
@@ -407,6 +605,17 @@ public class RestClientHermesConnector implements HermesConnector {
     };
   }
 
+  private String normalizeAutomationState(String value) {
+    if (value == null) {
+      return "ACTIVE";
+    }
+    return switch (value.trim().toUpperCase()) {
+      case "PAUSED", "DISABLED" -> "PAUSED";
+      case "BLOCKED", "ERROR" -> "BLOCKED";
+      default -> "ACTIVE";
+    };
+  }
+
   private String defaultIfBlank(String value, String fallback) {
     return value == null || value.isBlank() ? fallback : value;
   }
@@ -424,7 +633,7 @@ public class RestClientHermesConnector implements HermesConnector {
     }
   }
 
-  private static class HermesConnectorException extends RuntimeException {
+  static class HermesConnectorException extends RuntimeException {
     HermesConnectorException(String message) {
       super(message);
     }
@@ -441,7 +650,10 @@ public class RestClientHermesConnector implements HermesConnector {
     RUN_DETAIL,
     RUN_LOGS,
     RUN_CHECKPOINTS,
-    PROFILE_MEMORY
+    RUN_ROLLBACK,
+    PROFILE_MEMORY,
+    PROFILE_SKILLS,
+    PROFILE_AUTOMATIONS
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -452,10 +664,13 @@ public class RestClientHermesConnector implements HermesConnector {
     List<String> runDetailPaths,
     List<String> runLogsPaths,
     List<String> runCheckpointPaths,
-    List<String> profileMemoryPaths
+    List<String> runRollbackPaths,
+    List<String> profileMemoryPaths,
+    List<String> profileSkillPaths,
+    List<String> profileAutomationPaths
   ) {
     static ConnectorConfig empty() {
-      return new ConnectorConfig(null, null, null, null, null, null, null);
+      return new ConnectorConfig(null, null, null, null, null, null, null, null, null, null);
     }
   }
 }

@@ -10,6 +10,17 @@ export type RunSummary = {
   title: string;
   status: string;
   blockerReason: string | null;
+  sourcePlatform: string | null;
+  model: string | null;
+  provider: string | null;
+  durationMs: number | null;
+  toolCallCount: number | null;
+  childRunCount: number | null;
+  estimatedCostUsd: number | null;
+  failureStage: string | null;
+  rootCauseCategory: string | null;
+  hasCheckpoint: boolean;
+  needsReview: boolean;
   startedAt: string | null;
   finishedAt: string | null;
   updatedAt: string | null;
@@ -23,6 +34,19 @@ export type RunDetail = {
   blockerReason: string | null;
   sourceNode: string | null;
   profileName: string | null;
+  sourcePlatform: string | null;
+  model: string | null;
+  provider: string | null;
+  durationMs: number | null;
+  toolCallCount: number | null;
+  childRunCount: number | null;
+  estimatedCostUsd: number | null;
+  failureStage: string | null;
+  rootCauseCategory: string | null;
+  hasCheckpoint: boolean;
+  needsReview: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
   syncedAt: string;
   timeline: Array<{
     timestamp: string | null;
@@ -53,6 +77,7 @@ export type RunQuery = {
   profileId?: number;
   status?: string;
   keyword?: string;
+  needsReview?: boolean;
   page?: number;
   size?: number;
 };
@@ -65,4 +90,8 @@ export const fetchRuns = async (params: RunQuery = {}) => {
 export const fetchRunDetail = async (runId: string | number) => {
   const { data } = await http.get<RunDetail>(`/runs/${runId}`);
   return data;
+};
+
+export const rollbackCheckpoint = async (runId: number, checkpointId: string) => {
+  await http.post(`/runs/${runId}/checkpoints/${encodeURIComponent(checkpointId)}/rollback`);
 };

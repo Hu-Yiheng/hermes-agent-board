@@ -1,5 +1,6 @@
 package com.hermes.board.memory.web;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public record MemoryEntryResponse(
@@ -9,6 +10,11 @@ public record MemoryEntryResponse(
   String content,
   String status,
   String source,
+  Integer hitCount30d,
+  BigDecimal usefulnessScore,
+  LocalDateTime lastHitAt,
+  boolean pinned,
+  boolean stale,
   LocalDateTime updatedAt
 ) {
 }

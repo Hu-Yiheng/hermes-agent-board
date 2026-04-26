@@ -5,6 +5,7 @@ import java.util.Map;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,8 +20,11 @@ public class AnalyticsController {
 
   @GetMapping
   @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'REVIEWER')")
-  public Map<String, Object> analytics() {
+  public Map<String, Object> analytics(
+    @RequestParam(required = false) Long profileId,
+    @RequestParam(defaultValue = "30") int days
+  ) {
     analyticsService.refreshTodaySnapshot();
-    return analyticsService.analyticsPayload();
+    return analyticsService.analyticsPayload(profileId, days);
   }
 }

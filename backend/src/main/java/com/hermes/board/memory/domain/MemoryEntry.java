@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -41,6 +42,21 @@ public class MemoryEntry {
 
   @Column(name = "updated_at", nullable = false)
   private LocalDateTime updatedAt;
+
+  @Column(name = "hit_count_30d", nullable = false)
+  private int hitCount30d;
+
+  @Column(name = "usefulness_score", precision = 5, scale = 2)
+  private BigDecimal usefulnessScore;
+
+  @Column(name = "last_hit_at")
+  private LocalDateTime lastHitAt;
+
+  @Column(name = "is_pinned", nullable = false)
+  private boolean pinned;
+
+  @Column(name = "is_stale", nullable = false)
+  private boolean stale;
 
   public Long getId() {
     return id;
@@ -100,5 +116,45 @@ public class MemoryEntry {
 
   public void setUpdatedAt(LocalDateTime updatedAt) {
     this.updatedAt = updatedAt;
+  }
+
+  public int getHitCount30d() {
+    return hitCount30d;
+  }
+
+  public void setHitCount30d(int hitCount30d) {
+    this.hitCount30d = hitCount30d;
+  }
+
+  public BigDecimal getUsefulnessScore() {
+    return usefulnessScore;
+  }
+
+  public void setUsefulnessScore(BigDecimal usefulnessScore) {
+    this.usefulnessScore = usefulnessScore;
+  }
+
+  public LocalDateTime getLastHitAt() {
+    return lastHitAt;
+  }
+
+  public void setLastHitAt(LocalDateTime lastHitAt) {
+    this.lastHitAt = lastHitAt;
+  }
+
+  public boolean isPinned() {
+    return pinned;
+  }
+
+  public void setPinned(boolean pinned) {
+    this.pinned = pinned;
+  }
+
+  public boolean isStale() {
+    return stale;
+  }
+
+  public void setStale(boolean stale) {
+    this.stale = stale;
   }
 }

@@ -1,12 +1,50 @@
 import { http } from "./http";
 
-export type AnalyticsPayload = {
-  costTrend: unknown[];
-  successTrend: unknown[];
-  topProfiles: unknown[];
+export type AnalyticsSummary = {
+  runCount: number;
+  succeededRuns: number;
+  failedRuns: number;
+  successRate: number;
+  humanTakeoverRate: number;
+  totalCostUsd: number;
+  costPerSuccessUsd: number | null;
 };
 
-export const fetchAnalytics = async () => {
-  const { data } = await http.get<AnalyticsPayload>("/analytics");
+export type AnalyticsDailyPoint = {
+  date: string;
+  runCount: number;
+  successRate: number;
+  costUsd: number;
+};
+
+export type AnalyticsProfileBreakdown = {
+  profileId: number;
+  profileName: string;
+  runCount: number;
+  successRate: number;
+  humanTakeoverRate: number;
+  costUsd: number;
+};
+
+export type AnalyticsErrorCategory = {
+  category: string;
+  count: number;
+};
+
+export type AnalyticsPayload = {
+  summary: AnalyticsSummary;
+  daily: AnalyticsDailyPoint[];
+  profiles: AnalyticsProfileBreakdown[];
+  errorCategories: AnalyticsErrorCategory[];
+  generatedAt: string;
+};
+
+export type AnalyticsQuery = {
+  profileId?: number;
+  days?: number;
+};
+
+export const fetchAnalytics = async (params: AnalyticsQuery = {}) => {
+  const { data } = await http.get<AnalyticsPayload>("/analytics", { params });
   return data;
 };

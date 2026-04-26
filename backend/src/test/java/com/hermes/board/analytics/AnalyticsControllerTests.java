@@ -20,9 +20,12 @@ class AnalyticsControllerTests {
 
   @Test
   @WithMockUser(username = "reviewer", roles = "REVIEWER")
-  void analyticsReturnsTrendPayload() throws Exception {
+  void analyticsReturnsBreakdownPayload() throws Exception {
     mockMvc.perform(get("/api/analytics"))
       .andExpect(status().isOk())
-      .andExpect(jsonPath("$.costTrend").isArray());
+      .andExpect(jsonPath("$.summary").exists())
+      .andExpect(jsonPath("$.daily").isArray())
+      .andExpect(jsonPath("$.profiles").isArray())
+      .andExpect(jsonPath("$.errorCategories").isArray());
   }
 }

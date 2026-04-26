@@ -20,10 +20,14 @@ class OverviewControllerTests {
 
   @Test
   @WithMockUser(username = "reviewer", roles = "REVIEWER")
-  void overviewReturnsSummaryPayload() throws Exception {
+  void overviewReturnsHealthPayload() throws Exception {
     mockMvc.perform(get("/api/overview"))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.runningRuns").exists())
-      .andExpect(jsonPath("$.blockedRuns").exists());
+      .andExpect(jsonPath("$.blockedRuns").exists())
+      .andExpect(jsonPath("$.gatewayStatus").exists())
+      .andExpect(jsonPath("$.profileHealth").isArray())
+      .andExpect(jsonPath("$.recentIncidents").isArray())
+      .andExpect(jsonPath("$.costTrend").isArray());
   }
 }

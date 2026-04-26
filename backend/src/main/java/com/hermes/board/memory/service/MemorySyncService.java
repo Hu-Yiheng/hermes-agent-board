@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 public class MemorySyncService {
+
+  private static final long STALE_THRESHOLD_DAYS = 60;
 
   private final NodeRepository nodeRepository;
   private final ProfileRepository profileRepository;
@@ -58,6 +61,7 @@ public class MemorySyncService {
       node.getConnectorConfig()
     );
 
+    LocalDateTime now = LocalDateTime.now(clock);
     List<Profile> profiles = profileRepository.findAllByNodeIdOrderByDisplayNameAsc(nodeId);
     for (Profile profile : profiles) {
       List<HermesConnector.HermesMemorySnapshot> snapshots = connector.fetchMemoryEntries(settings, profile.getProfileKey());
@@ -70,12 +74,30 @@ public class MemorySyncService {
         entry.setContent(snapshot.content());
         entry.setStatus(snapshot.status());
         if (entry.getCreatedAt() == null) {
-          entry.setCreatedAt(toLocalDateTime(snapshot.createdAt(), LocalDateTime.now(clock)));
+          entry.setCreatedAt(toLocalDateTime(snapshot.createdAt(), now));
         }
-        entry.setUpdatedAt(toLocalDateTime(prefer(snapshot.updatedAt(), snapshot.createdAt()), LocalDateTime.now(clock)));
+        entry.setUpdatedAt(toLocalDateTime(prefer(snapshot.updatedAt(), snapshot.createdAt()), now));
+        if (snapshot.hitCount() != null) {
+          entry.setHitCount30d(snapshot.hitCount());
+        }
+        if (snapshot.usefulnessScore() != null) {
+          entry.setUsefulnessScore(snapshot.usefulnessScore());
+        }
+        if (snapshot.lastHitAt() != null) {
+          entry.setLastHitAt(toLocalDateTime(snapshot.lastHitAt(), null));
+        }
+        entry.setStale(isStale(entry, now));
         memoryEntryRepository.save(entry);
       }
     }
+  }
+
+  private boolean isStale(MemoryEntry entry, LocalDateTime now) {
+    LocalDateTime reference = entry.getLastHitAt() != null ? entry.getLastHitAt() : entry.getUpdatedAt();
+    if (reference == null) {
+      return false;
+    }
+    return ChronoUnit.DAYS.between(reference, now) >= STALE_THRESHOLD_DAYS && entry.getHitCount30d() == 0;
   }
 
   private Instant prefer(Instant first, Instant fallback) {

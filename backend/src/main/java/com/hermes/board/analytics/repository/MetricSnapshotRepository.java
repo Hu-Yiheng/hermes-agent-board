@@ -11,4 +11,6 @@ public interface MetricSnapshotRepository extends JpaRepository<MetricSnapshot, 
   Optional<MetricSnapshot> findByMetricDate(LocalDate metricDate);
 
   List<MetricSnapshot> findTop7ByOrderByMetricDateDesc();
+
+  List<MetricSnapshot> findAllByMetricDateGreaterThanEqualOrderByMetricDateAsc(LocalDate from);
 }

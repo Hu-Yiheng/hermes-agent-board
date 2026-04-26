@@ -1,15 +1,36 @@
 <template>
-  <section class="page-card">
-    <h2>Run Detail</h2>
-    <p>Each run detail now resolves through the backend route parameter API.</p>
+  <section class="page-card run-detail-page">
+    <header class="run-detail-header">
+      <div>
+        <h2>{{ detail.title || "Run" }}</h2>
+        <p class="run-detail-subtitle">
+          <el-tag :type="statusTagType(detail.status)">{{ detail.status }}</el-tag>
+          <span>· {{ detail.profileName || "-" }} on {{ detail.sourceNode || "-" }}</span>
+          <el-tag v-if="detail.needsReview" type="warning" size="small">Needs Review</el-tag>
+        </p>
+      </div>
+      <div class="run-detail-actions">
+        <el-button :disabled="!detail.checkpoints.length" @click="rollbackLatest">Rollback Last Checkpoint</el-button>
+        <el-button type="primary" @click="reload">Refresh</el-button>
+      </div>
+    </header>
 
-    <el-descriptions :column="2" border>
-      <el-descriptions-item label="Run ID">{{ detail.id }}</el-descriptions-item>
+    <el-row :gutter="16" class="metric-row">
+      <el-col v-for="card in summaryCards" :key="card.label" :span="6">
+        <el-card shadow="hover" :body-style="{ padding: '14px' }">
+          <div class="metric-label">{{ card.label }}</div>
+          <div class="metric-value">{{ card.value }}</div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-descriptions :column="2" border style="margin-top: 16px">
       <el-descriptions-item label="External ID">{{ detail.externalRunId }}</el-descriptions-item>
-      <el-descriptions-item label="Status">{{ detail.status }}</el-descriptions-item>
-      <el-descriptions-item label="Node">{{ detail.sourceNode || "-" }}</el-descriptions-item>
-      <el-descriptions-item label="Profile">{{ detail.profileName || "-" }}</el-descriptions-item>
-      <el-descriptions-item label="Title" :span="2">{{ detail.title }}</el-descriptions-item>
+      <el-descriptions-item label="Source Platform">{{ detail.sourcePlatform || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="Failure Stage">{{ detail.failureStage || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="Root Cause">{{ detail.rootCauseCategory || "-" }}</el-descriptions-item>
+      <el-descriptions-item label="Started">{{ formatTime(detail.startedAt) }}</el-descriptions-item>
+      <el-descriptions-item label="Finished">{{ formatTime(detail.finishedAt) }}</el-descriptions-item>
       <el-descriptions-item label="Blocker" :span="2">{{ detail.blockerReason || "-" }}</el-descriptions-item>
     </el-descriptions>
 
@@ -26,27 +47,38 @@
         </el-timeline>
       </el-tab-pane>
       <el-tab-pane label="Logs">
-        <el-table :data="detail.logs" empty-text="No logs available.">
+        <el-table :data="detail.logs" empty-text="No logs available." size="small">
           <el-table-column prop="timestamp" label="Timestamp" width="220" />
           <el-table-column prop="level" label="Level" width="120" />
           <el-table-column prop="message" label="Message" />
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="Checkpoints">
-        <el-table :data="detail.checkpoints" empty-text="No checkpoints available.">
-          <el-table-column prop="checkpointId" label="Checkpoint ID" width="180" />
-          <el-table-column prop="createdAt" label="Created At" width="220" />
+        <el-table :data="detail.checkpoints" empty-text="No checkpoints available." size="small">
+          <el-table-column prop="checkpointId" label="Checkpoint ID" width="200" />
+          <el-table-column prop="createdAt" label="Created" width="220" />
           <el-table-column prop="summary" label="Summary" />
+          <el-table-column label="Action" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" @click="rollback(row.checkpointId)">Rollback</el-button>
+            </template>
+          </el-table-column>
         </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="Actions">
+        <el-alert type="info" show-icon :closable="false">
+          Retry / promote / mark root cause flow stubs are wired through the Board and Review APIs. Use those pages for full workflows.
+        </el-alert>
       </el-tab-pane>
     </el-tabs>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
-import { fetchRunDetail, type RunDetail } from "../services/runs";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { fetchRunDetail, rollbackCheckpoint, type RunDetail } from "../services/runs";
 
 const route = useRoute();
 const detail = ref<RunDetail>({
@@ -57,14 +89,134 @@ const detail = ref<RunDetail>({
   blockerReason: null,
   sourceNode: null,
   profileName: null,
+  sourcePlatform: null,
+  model: null,
+  provider: null,
+  durationMs: null,
+  toolCallCount: null,
+  childRunCount: null,
+  estimatedCostUsd: null,
+  failureStage: null,
+  rootCauseCategory: null,
+  hasCheckpoint: false,
+  needsReview: false,
+  startedAt: null,
+  finishedAt: null,
   syncedAt: "",
   timeline: [],
   logs: [],
   checkpoints: []
 });
 
-onMounted(async () => {
+const summaryCards = computed(() => [
+  {
+    label: "Model",
+    value: detail.value.model
+      ? `${detail.value.model}${detail.value.provider ? ` · ${detail.value.provider}` : ""}`
+      : "-"
+  },
+  { label: "Duration", value: formatDuration(detail.value.durationMs) },
+  {
+    label: "Cost (USD)",
+    value: detail.value.estimatedCostUsd == null ? "-" : `$${Number(detail.value.estimatedCostUsd).toFixed(4)}`
+  },
+  {
+    label: "Tool / Child",
+    value: `${detail.value.toolCallCount ?? 0} · ${detail.value.childRunCount ?? 0}`
+  }
+]);
+
+const reload = async () => {
   const runId = String(route.params.runId || "1");
   detail.value = await fetchRunDetail(runId);
-});
+};
+
+const rollback = async (checkpointId: string) => {
+  try {
+    await ElMessageBox.confirm(`Rollback checkpoint ${checkpointId}?`, "Confirm", { type: "warning" });
+  } catch {
+    return;
+  }
+  try {
+    await rollbackCheckpoint(detail.value.id, checkpointId);
+    ElMessage.success("Rollback request sent to Hermes");
+  } catch {
+    ElMessage.error("Failed to call Hermes rollback endpoint");
+  }
+};
+
+const rollbackLatest = async () => {
+  if (!detail.value.checkpoints.length) {
+    return;
+  }
+  await rollback(detail.value.checkpoints[detail.value.checkpoints.length - 1].checkpointId);
+};
+
+const statusTagType = (status: string) => {
+  switch (status) {
+    case "SUCCEEDED":
+      return "success";
+    case "FAILED":
+      return "danger";
+    case "BLOCKED":
+      return "warning";
+    default:
+      return "info";
+  }
+};
+
+const formatDuration = (ms: number | null) => {
+  if (!ms) {
+    return "-";
+  }
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return `${minutes}m ${remainder}s`;
+};
+
+const formatTime = (input: string | null) => {
+  if (!input) {
+    return "-";
+  }
+  return new Date(input).toLocaleString();
+};
+
+onMounted(reload);
 </script>
+
+<style scoped>
+.run-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.run-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.run-detail-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #5f7287;
+  font-size: 13px;
+}
+
+.run-detail-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.metric-row :deep(.el-col) {
+  margin-bottom: 12px;
+}
+</style>

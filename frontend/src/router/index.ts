@@ -11,84 +11,25 @@ const router = createRouter({
     {
       path: "/login",
       component: LoginView,
-      meta: {
-        public: true
-      }
+      meta: { public: true }
     },
     {
       path: "/",
       component: DashboardLayout,
-      meta: {
-        requiresAuth: true
-      },
+      meta: { requiresAuth: true },
       children: [
-        {
-          path: "",
-          redirect: "/overview"
-        },
-        {
-          path: "overview",
-          component: OverviewView,
-          meta: {
-            roles: ["ADMIN", "OPERATOR", "REVIEWER"]
-          }
-        },
-        {
-          path: "board",
-          component: () => import("../views/BoardView.vue"),
-          meta: {
-            roles: ["ADMIN", "OPERATOR", "REVIEWER"]
-          }
-        },
-        {
-          path: "runs",
-          component: () => import("../views/RunsView.vue"),
-          meta: {
-            roles: ["ADMIN", "OPERATOR", "REVIEWER"]
-          }
-        },
-        {
-          path: "runs/:runId",
-          component: () => import("../views/RunDetailView.vue"),
-          meta: {
-            roles: ["ADMIN", "OPERATOR", "REVIEWER"]
-          }
-        },
-        {
-          path: "review",
-          component: () => import("../views/ReviewView.vue"),
-          meta: {
-            roles: ["ADMIN", "REVIEWER"]
-          }
-        },
-        {
-          path: "memory",
-          component: () => import("../views/MemoryView.vue"),
-          meta: {
-            roles: ["ADMIN", "REVIEWER"]
-          }
-        },
-        {
-          path: "analytics",
-          component: () => import("../views/AnalyticsView.vue"),
-          meta: {
-            roles: ["ADMIN", "OPERATOR", "REVIEWER"]
-          }
-        },
-        {
-          path: "nodes",
-          component: () => import("../views/NodesView.vue"),
-          meta: {
-            roles: ["ADMIN", "OPERATOR"]
-          }
-        },
-        {
-          path: "settings",
-          component: () => import("../views/SettingsView.vue"),
-          meta: {
-            roles: ["ADMIN"]
-          }
-        }
+        { path: "", redirect: "/overview" },
+        { path: "overview", component: OverviewView, meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "board", component: () => import("../views/BoardView.vue"), meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "runs", component: () => import("../views/RunsView.vue"), meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "runs/:runId", component: () => import("../views/RunDetailView.vue"), meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "review", component: () => import("../views/ReviewView.vue"), meta: { roles: ["ADMIN", "REVIEWER"] } },
+        { path: "memory", component: () => import("../views/MemoryView.vue"), meta: { roles: ["ADMIN", "REVIEWER"] } },
+        { path: "skills", component: () => import("../views/SkillsView.vue"), meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "automations", component: () => import("../views/AutomationsView.vue"), meta: { roles: ["ADMIN", "OPERATOR"] } },
+        { path: "analytics", component: () => import("../views/AnalyticsView.vue"), meta: { roles: ["ADMIN", "OPERATOR", "REVIEWER"] } },
+        { path: "nodes", component: () => import("../views/NodesView.vue"), meta: { roles: ["ADMIN", "OPERATOR"] } },
+        { path: "settings", component: () => import("../views/SettingsView.vue"), meta: { roles: ["ADMIN"] } }
       ]
     }
   ]
