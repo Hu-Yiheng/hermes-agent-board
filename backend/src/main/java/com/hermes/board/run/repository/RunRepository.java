@@ -10,6 +10,8 @@ public interface RunRepository extends JpaRepository<Run, Long>, JpaSpecificatio
 
   Optional<Run> findByProfileIdAndExternalRunId(Long profileId, String externalRunId);
 
+  Optional<Run> findByExternalRunIdAndProfileNodeId(String externalRunId, Long nodeId);
+
   Optional<Run> findById(Long id);
 
   long countByUpdatedAtAfter(LocalDateTime updatedAt);

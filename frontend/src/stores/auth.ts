@@ -36,7 +36,8 @@ export const useAuthStore = defineStore("auth", {
     canViewNodes: (state) => state.user?.role === "ADMIN" || state.user?.role === "OPERATOR",
     canViewReview: (state) => state.user?.role === "ADMIN" || state.user?.role === "REVIEWER",
     canViewMemory: (state) => state.user?.role === "ADMIN" || state.user?.role === "REVIEWER",
-    canViewSettings: (state) => state.user?.role === "ADMIN"
+    canViewSettings: (state) => state.user?.role === "ADMIN",
+    canEditBoard: (state) => state.user?.role === "ADMIN" || state.user?.role === "REVIEWER"
   },
   actions: {
     hydrate() {

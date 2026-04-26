@@ -18,6 +18,7 @@ export type NodeItem = {
   lastPingAt: string | null;
   lastSyncedAt: string | null;
   connectorType: string;
+  connectorConfig: string | null;
   maskedAccessToken: string;
   profiles: NodeProfile[];
 };
@@ -29,6 +30,7 @@ export type SaveNodePayload = {
   accessToken: string;
   enabled: boolean;
   connectorType: string;
+  connectorConfig: string;
 };
 
 export type NodePingResult = {

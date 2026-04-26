@@ -50,6 +50,14 @@
             <el-option label="Hermes Dashboard" value="HERMES_DASHBOARD" />
           </el-select>
         </el-form-item>
+        <el-form-item label="Connector Config">
+          <el-input
+            v-model="form.connectorConfig"
+            type="textarea"
+            :rows="5"
+            placeholder='Optional JSON, e.g. {"statusPaths":["/custom/status"],"profilePaths":["/custom/profiles"]}'
+          />
+        </el-form-item>
         <el-form-item label="Enabled">
           <el-switch v-model="form.enabled" />
         </el-form-item>
@@ -71,6 +79,7 @@
           <el-descriptions-item label="Base URL">{{ selectedNode.baseUrl }}</el-descriptions-item>
           <el-descriptions-item label="Status">{{ selectedNode.status }}</el-descriptions-item>
           <el-descriptions-item label="Profiles">{{ selectedNode.profiles.length }}</el-descriptions-item>
+          <el-descriptions-item label="Connector Config">{{ selectedNode.connectorConfig || "-" }}</el-descriptions-item>
         </el-descriptions>
 
         <el-table :data="selectedNode.profiles" style="margin-top: 20px" empty-text="No profiles synced yet.">
@@ -103,13 +112,14 @@ const saving = ref(false);
 const editingNodeId = ref<number | null>(null);
 const selectedNode = ref<NodeItem | null>(null);
 
-const emptyForm = () => ({
+  const emptyForm = () => ({
   name: "",
   description: "",
   baseUrl: "",
   accessToken: "",
   enabled: true,
-  connectorType: "HERMES_DASHBOARD"
+  connectorType: "HERMES_DASHBOARD",
+  connectorConfig: ""
 });
 
 const form = reactive(emptyForm());
@@ -136,7 +146,8 @@ const openEditDrawer = (node: NodeItem) => {
     baseUrl: node.baseUrl,
     accessToken: "",
     enabled: node.enabled,
-    connectorType: node.connectorType
+    connectorType: node.connectorType,
+    connectorConfig: node.connectorConfig ?? ""
   });
   drawerOpen.value = true;
 };

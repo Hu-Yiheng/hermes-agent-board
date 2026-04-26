@@ -14,6 +14,7 @@ public record NodeResponse(
   LocalDateTime lastPingAt,
   LocalDateTime lastSyncedAt,
   String connectorType,
+  String connectorConfig,
   String maskedAccessToken,
   List<NodeProfileResponse> profiles
 ) {

@@ -2,6 +2,7 @@ package com.hermes.board.auth;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -80,5 +82,32 @@ class AuthControllerTests {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.username").value("reviewer"))
       .andExpect(jsonPath("$.role").value("REVIEWER"));
+  }
+
+  @Test
+  @WithMockUser(username = "admin", roles = "ADMIN")
+  void adminCanListUsers() throws Exception {
+    mockMvc.perform(get("/api/users"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].username").exists())
+      .andExpect(jsonPath("$[0].role").exists());
+  }
+
+  @Test
+  @WithMockUser(username = "admin", roles = "ADMIN")
+  void adminCanUpdateUserRole() throws Exception {
+    mockMvc.perform(patch("/api/users/2/role")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"role\":\"REVIEWER\"}"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.username").value("operator"))
+      .andExpect(jsonPath("$.role").value("REVIEWER"));
+  }
+
+  @Test
+  @WithMockUser(username = "reviewer", roles = "REVIEWER")
+  void nonAdminCannotManageUsers() throws Exception {
+    mockMvc.perform(get("/api/users"))
+      .andExpect(status().isForbidden());
   }
 }

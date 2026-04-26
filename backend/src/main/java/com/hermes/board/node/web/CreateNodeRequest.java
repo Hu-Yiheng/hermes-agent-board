@@ -10,6 +10,7 @@ public record CreateNodeRequest(
   @NotBlank String baseUrl,
   @NotBlank String accessToken,
   @NotNull Boolean enabled,
-  NodeConnectorType connectorType
+  NodeConnectorType connectorType,
+  String connectorConfig
 ) {
 }

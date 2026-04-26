@@ -53,6 +53,22 @@ class NodeControllerTests {
         output.write(body);
       }
     });
+    httpServer.createContext("/alt/custom/status", exchange -> {
+      byte[] body = "{\"status\":\"online\"}".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (OutputStream output = exchange.getResponseBody()) {
+        output.write(body);
+      }
+    });
+    httpServer.createContext("/alt/custom/profiles", exchange -> {
+      byte[] body = """
+        [{"id":"custom","name":"Custom Profile","status":"ready"}]
+        """.getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (OutputStream output = exchange.getResponseBody()) {
+        output.write(body);
+      }
+    });
     httpServer.start();
   }
 
@@ -112,5 +128,38 @@ class NodeControllerTests {
   void reviewerCannotManageNodes() throws Exception {
     mockMvc.perform(get("/api/nodes"))
       .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser(username = "operator", roles = "OPERATOR")
+  void connectorConfigOverridesStatusAndProfilePaths() throws Exception {
+    String baseUrl = "http://127.0.0.1:" + httpServer.getAddress().getPort() + "/alt";
+
+    MvcResult create = mockMvc.perform(post("/api/nodes")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+          {
+            "name":"custom-node",
+            "description":"Custom connector paths",
+            "baseUrl":"%s",
+            "accessToken":"local-token",
+            "enabled":true,
+            "connectorType":"HERMES_DASHBOARD",
+            "connectorConfig":"{\\"statusPaths\\":[\\"/custom/status\\"],\\"profilePaths\\":[\\"/custom/profiles\\"]}"
+          }
+        """.formatted(baseUrl)))
+      .andExpect(status().isCreated())
+      .andReturn();
+
+    long nodeId = objectMapper.readTree(create.getResponse().getContentAsString()).path("id").asLong();
+
+    mockMvc.perform(post("/api/nodes/{nodeId}/ping", nodeId))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.online").value(true));
+
+    mockMvc.perform(post("/api/nodes/{nodeId}/sync-profiles", nodeId))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.syncedProfiles").value(1))
+      .andExpect(jsonPath("$.profiles[0].profileKey").value("custom"));
   }
 }

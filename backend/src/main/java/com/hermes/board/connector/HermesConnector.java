@@ -11,6 +11,8 @@ public interface HermesConnector {
 
   List<HermesRunSnapshot> fetchRuns(NodeConnectionSettings settings, Instant updatedAfter);
 
+  List<HermesMemorySnapshot> fetchMemoryEntries(NodeConnectionSettings settings, String profileKey);
+
   HermesRunDetailSnapshot fetchRunDetail(NodeConnectionSettings settings, String externalRunId);
 
   List<HermesLogEntry> fetchRunLogs(NodeConnectionSettings settings, String externalRunId);
@@ -20,7 +22,8 @@ public interface HermesConnector {
   record NodeConnectionSettings(
     Long nodeId,
     String baseUrl,
-    String accessToken
+    String accessToken,
+    String connectorConfig
   ) {
   }
 
@@ -41,6 +44,7 @@ public interface HermesConnector {
     String externalRunId,
     String title,
     String status,
+    String profileKey,
     Instant startedAt,
     Instant finishedAt,
     Instant updatedAt,
@@ -74,6 +78,16 @@ public interface HermesConnector {
     String checkpointId,
     Instant createdAt,
     String summary
+  ) {
+  }
+
+  record HermesMemorySnapshot(
+    String sourceKey,
+    String content,
+    String status,
+    String source,
+    Instant createdAt,
+    Instant updatedAt
   ) {
   }
 }

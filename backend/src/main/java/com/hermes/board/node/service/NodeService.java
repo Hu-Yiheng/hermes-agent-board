@@ -4,7 +4,6 @@ import com.hermes.board.connector.HermesConnector;
 import com.hermes.board.connector.HermesConnectorFactory;
 import com.hermes.board.node.domain.Node;
 import com.hermes.board.node.domain.NodeConnectorType;
-import com.hermes.board.node.domain.Node;
 import com.hermes.board.node.domain.Profile;
 import com.hermes.board.node.domain.ProfileStatus;
 import com.hermes.board.node.domain.NodeStatus;
@@ -77,6 +76,7 @@ public class NodeService {
     node.setEnabled(Boolean.TRUE.equals(request.enabled()));
     node.setStatus(NodeStatus.UNKNOWN);
     node.setConnectorType(request.connectorType() == null ? NodeConnectorType.HERMES_DASHBOARD : request.connectorType());
+    node.setConnectorConfig(blankToNull(request.connectorConfig()));
 
     Node saved = nodeRepository.save(node);
     return toResponse(saved, List.of());
@@ -92,6 +92,7 @@ public class NodeService {
     node.setBaseUrl(request.baseUrl());
     node.setEnabled(Boolean.TRUE.equals(request.enabled()));
     node.setConnectorType(request.connectorType() == null ? NodeConnectorType.HERMES_DASHBOARD : request.connectorType());
+    node.setConnectorConfig(blankToNull(request.connectorConfig()));
     if (request.accessToken() != null && !request.accessToken().isBlank()) {
       node.setAccessToken(secretCipher.encrypt(request.accessToken()));
     }
@@ -137,7 +138,6 @@ public class NodeService {
 
     node.setStatus(NodeStatus.ONLINE);
     node.setLastError(null);
-    node.setLastSyncedAt(LocalDateTime.now(clock));
     node.setLastPingAt(LocalDateTime.now(clock));
 
     List<NodeProfileResponse> profiles = profileRepository.findAllByNodeIdOrderByDisplayNameAsc(nodeId)
@@ -149,7 +149,12 @@ public class NodeService {
   }
 
   private HermesConnector.NodeConnectionSettings connectionSettings(Node node) {
-    return new HermesConnector.NodeConnectionSettings(node.getId(), node.getBaseUrl(), secretCipher.decrypt(node.getAccessToken()));
+    return new HermesConnector.NodeConnectionSettings(
+      node.getId(),
+      node.getBaseUrl(),
+      secretCipher.decrypt(node.getAccessToken()),
+      node.getConnectorConfig()
+    );
   }
 
   private NodeResponse toResponse(Node node, List<NodeProfileResponse> profiles) {
@@ -164,9 +169,14 @@ public class NodeService {
       node.getLastPingAt(),
       node.getLastSyncedAt(),
       node.getConnectorType().name(),
+      node.getConnectorConfig(),
       secretCipher.mask(node.getAccessToken()),
       profiles
     );
+  }
+
+  private String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value;
   }
 
   private NodeProfileResponse toProfileResponse(Profile profile) {

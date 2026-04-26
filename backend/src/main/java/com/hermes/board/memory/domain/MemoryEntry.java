@@ -33,6 +33,9 @@ public class MemoryEntry {
   @Column(nullable = false, length = 64)
   private String source;
 
+  @Column(name = "source_key", nullable = false, length = 255)
+  private String sourceKey;
+
   @Column(name = "created_at", nullable = false)
   private LocalDateTime createdAt;
 
@@ -73,6 +76,14 @@ public class MemoryEntry {
 
   public void setSource(String source) {
     this.source = source;
+  }
+
+  public String getSourceKey() {
+    return sourceKey;
+  }
+
+  public void setSourceKey(String sourceKey) {
+    this.sourceKey = sourceKey;
   }
 
   public LocalDateTime getCreatedAt() {

@@ -2,6 +2,10 @@ package com.hermes.board.connector;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -9,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.HexFormat;
+import java.net.URLEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -23,6 +29,12 @@ public class RestClientHermesConnector implements HermesConnector {
   private static final List<String> RUN_DETAIL_PATHS = List.of("/api/runs/%s", "/api/sessions/%s");
   private static final List<String> RUN_LOGS_PATHS = List.of("/api/runs/%s/logs", "/api/sessions/%s/logs");
   private static final List<String> RUN_CHECKPOINT_PATHS = List.of("/api/runs/%s/checkpoints", "/api/sessions/%s/checkpoints");
+  private static final List<String> PROFILE_MEMORY_PATHS = List.of(
+    "/api/profiles/%s/memory",
+    "/profiles/%s/memory",
+    "/api/memory?profile=%s",
+    "/memory?profile=%s"
+  );
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
@@ -34,7 +46,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public NodeProbeResult ping(NodeConnectionSettings settings) {
-    for (String path : STATUS_PATHS) {
+    for (String path : configuredPaths(settings, EndpointGroup.STATUS, STATUS_PATHS)) {
       try {
         JsonNode body = get(settings, path);
         String message = firstNonBlank(body, "status", "state", "message");
@@ -54,7 +66,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesProfileSnapshot> fetchProfiles(NodeConnectionSettings settings) {
-    JsonNode array = getFirstArray(settings, PROFILE_PATHS, "profiles", "data", "items");
+    JsonNode array = getFirstArray(settings, configuredPaths(settings, EndpointGroup.PROFILES, PROFILE_PATHS), "profiles", "data", "items");
     List<HermesProfileSnapshot> profiles = new ArrayList<>();
     array.forEach(item -> {
       String profileKey = firstNonBlank(item, "profileKey", "key", "id", "name", "profile");
@@ -70,7 +82,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesRunSnapshot> fetchRuns(NodeConnectionSettings settings, Instant updatedAfter) {
-    JsonNode array = getFirstArray(settings, RUNS_PATHS, "runs", "sessions", "data", "items");
+    JsonNode array = getFirstArray(settings, configuredPaths(settings, EndpointGroup.RUNS, RUNS_PATHS), "runs", "sessions", "data", "items");
     List<HermesRunSnapshot> runs = new ArrayList<>();
     array.forEach(item -> {
       String externalRunId = firstNonBlank(item, "id", "runId", "sessionId", "externalId");
@@ -87,6 +99,7 @@ public class RestClientHermesConnector implements HermesConnector {
         externalRunId,
         defaultIfBlank(firstNonBlank(item, "title", "name", "summary"), "Run " + externalRunId),
         normalizeRunStatus(firstNonBlank(item, "status", "state")),
+        extractProfileKey(item),
         firstInstant(item, "startedAt", "started_at", "createdAt", "created_at"),
         firstInstant(item, "finishedAt", "finished_at", "completedAt", "completed_at", "endedAt", "ended_at"),
         updatedAt,
@@ -97,8 +110,35 @@ public class RestClientHermesConnector implements HermesConnector {
   }
 
   @Override
+  public List<HermesMemorySnapshot> fetchMemoryEntries(NodeConnectionSettings settings, String profileKey) {
+    JsonNode array = getFirstArrayOrEmpty(
+      settings,
+      format(configuredPaths(settings, EndpointGroup.PROFILE_MEMORY, PROFILE_MEMORY_PATHS), urlEncode(profileKey)),
+      "memory", "memories", "data", "items", "entries"
+    );
+    List<HermesMemorySnapshot> memories = new ArrayList<>();
+    array.forEach(item -> {
+      String content = item.isTextual() ? item.asText() : firstNonBlank(item, "content", "text", "value", "memory", "summary");
+      if (content == null || content.isBlank()) {
+        return;
+      }
+
+      String source = defaultIfBlank(firstNonBlank(item, "source", "origin"), "HERMES");
+      memories.add(new HermesMemorySnapshot(
+        extractMemorySourceKey(item, content, source),
+        content,
+        normalizeMemoryStatus(firstNonBlank(item, "status", "state", "type")),
+        source,
+        firstInstant(item, "createdAt", "created_at", "timestamp"),
+        firstInstant(item, "updatedAt", "updated_at", "modifiedAt")
+      ));
+    });
+    return memories;
+  }
+
+  @Override
   public HermesRunDetailSnapshot fetchRunDetail(NodeConnectionSettings settings, String externalRunId) {
-    JsonNode body = getFirstObject(settings, format(RUN_DETAIL_PATHS, externalRunId));
+    JsonNode body = getFirstObject(settings, format(configuredPaths(settings, EndpointGroup.RUN_DETAIL, RUN_DETAIL_PATHS), externalRunId));
     List<HermesTimelineEvent> timeline = parseTimeline(body.path("timeline"));
     return new HermesRunDetailSnapshot(
       defaultIfBlank(firstNonBlank(body, "id", "runId", "sessionId"), externalRunId),
@@ -110,7 +150,7 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesLogEntry> fetchRunLogs(NodeConnectionSettings settings, String externalRunId) {
-    JsonNode array = getFirstArray(settings, format(RUN_LOGS_PATHS, externalRunId), "logs", "data", "items");
+    JsonNode array = getFirstArray(settings, format(configuredPaths(settings, EndpointGroup.RUN_LOGS, RUN_LOGS_PATHS), externalRunId), "logs", "data", "items");
     List<HermesLogEntry> logs = new ArrayList<>();
     array.forEach(item -> logs.add(new HermesLogEntry(
       firstInstant(item, "timestamp", "createdAt", "time"),
@@ -122,7 +162,11 @@ public class RestClientHermesConnector implements HermesConnector {
 
   @Override
   public List<HermesCheckpointSnapshot> fetchRunCheckpoints(NodeConnectionSettings settings, String externalRunId) {
-    JsonNode array = getFirstArray(settings, format(RUN_CHECKPOINT_PATHS, externalRunId), "checkpoints", "data", "items");
+    JsonNode array = getFirstArray(
+      settings,
+      format(configuredPaths(settings, EndpointGroup.RUN_CHECKPOINTS, RUN_CHECKPOINT_PATHS), externalRunId),
+      "checkpoints", "data", "items"
+    );
     List<HermesCheckpointSnapshot> checkpoints = new ArrayList<>();
     array.forEach(item -> checkpoints.add(new HermesCheckpointSnapshot(
       defaultIfBlank(firstNonBlank(item, "id", "checkpointId", "name"), "checkpoint"),
@@ -155,6 +199,18 @@ public class RestClientHermesConnector implements HermesConnector {
       }
     }
     throw lastException == null ? new HermesConnectorException("No Hermes endpoint available") : lastException;
+  }
+
+  private JsonNode getFirstArrayOrEmpty(NodeConnectionSettings settings, List<String> paths, String... nestedKeys) {
+    for (String path : paths) {
+      try {
+        JsonNode response = get(settings, path);
+        return extractArray(response, nestedKeys);
+      } catch (HermesConnectorException exception) {
+        // Memory endpoints are optional on some Hermes deployments.
+      }
+    }
+    return objectMapper.createArrayNode();
   }
 
   private JsonNode get(NodeConnectionSettings settings, String path) {
@@ -200,9 +256,34 @@ public class RestClientHermesConnector implements HermesConnector {
     return paths;
   }
 
+  private List<String> configuredPaths(NodeConnectionSettings settings, EndpointGroup group, List<String> defaults) {
+    ConnectorConfig config = parseConnectorConfig(settings.connectorConfig());
+    List<String> overrides = switch (group) {
+      case STATUS -> config.statusPaths();
+      case PROFILES -> config.profilePaths();
+      case RUNS -> config.runsPaths();
+      case RUN_DETAIL -> config.runDetailPaths();
+      case RUN_LOGS -> config.runLogsPaths();
+      case RUN_CHECKPOINTS -> config.runCheckpointPaths();
+      case PROFILE_MEMORY -> config.profileMemoryPaths();
+    };
+    return overrides == null || overrides.isEmpty() ? defaults : overrides;
+  }
+
   private String resolveUrl(String baseUrl, String path) {
     String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     return normalizedBaseUrl + path;
+  }
+
+  private ConnectorConfig parseConnectorConfig(String rawConfig) {
+    if (rawConfig == null || rawConfig.isBlank()) {
+      return ConnectorConfig.empty();
+    }
+    try {
+      return objectMapper.readValue(rawConfig, ConnectorConfig.class);
+    } catch (Exception exception) {
+      throw new HermesConnectorException("Invalid connector config", exception);
+    }
   }
 
   private String firstNonBlank(JsonNode node, String... fields) {
@@ -246,6 +327,34 @@ public class RestClientHermesConnector implements HermesConnector {
     return null;
   }
 
+  private String extractProfileKey(JsonNode item) {
+    String direct = firstNonBlank(item, "profileKey", "profile_key", "profileId", "profile_id");
+    if (direct != null) {
+      return direct;
+    }
+
+    JsonNode profileNode = item.path("profile");
+    if (!profileNode.isMissingNode() && !profileNode.isNull()) {
+      if (profileNode.isTextual()) {
+        String text = profileNode.asText();
+        if (!text.isBlank()) {
+          return text;
+        }
+      }
+      return firstNonBlank(profileNode, "key", "id", "profileKey", "profile_key", "name");
+    }
+
+    return null;
+  }
+
+  private String extractMemorySourceKey(JsonNode item, String content, String source) {
+    String direct = firstNonBlank(item, "id", "memoryId", "entryId", "key", "memoryKey");
+    if (direct != null) {
+      return direct;
+    }
+    return hash(source + "::" + content);
+  }
+
   private List<HermesTimelineEvent> parseTimeline(JsonNode timelineNode) {
     List<HermesTimelineEvent> events = new ArrayList<>();
     if (timelineNode == null || !timelineNode.isArray()) {
@@ -287,8 +396,32 @@ public class RestClientHermesConnector implements HermesConnector {
     };
   }
 
+  private String normalizeMemoryStatus(String value) {
+    if (value == null) {
+      return "ACTIVE";
+    }
+    return switch (value.trim().toUpperCase()) {
+      case "CONFLICT", "WARNING" -> "CONFLICT";
+      case "ARCHIVED", "DISMISSED" -> "ARCHIVED";
+      default -> "ACTIVE";
+    };
+  }
+
   private String defaultIfBlank(String value, String fallback) {
     return value == null || value.isBlank() ? fallback : value;
+  }
+
+  private String urlEncode(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8);
+  }
+
+  private String hash(String value) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest, 0, 12);
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 unavailable", exception);
+    }
   }
 
   private static class HermesConnectorException extends RuntimeException {
@@ -298,6 +431,31 @@ public class RestClientHermesConnector implements HermesConnector {
 
     HermesConnectorException(String message, Throwable cause) {
       super(message, cause);
+    }
+  }
+
+  private enum EndpointGroup {
+    STATUS,
+    PROFILES,
+    RUNS,
+    RUN_DETAIL,
+    RUN_LOGS,
+    RUN_CHECKPOINTS,
+    PROFILE_MEMORY
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private record ConnectorConfig(
+    List<String> statusPaths,
+    List<String> profilePaths,
+    List<String> runsPaths,
+    List<String> runDetailPaths,
+    List<String> runLogsPaths,
+    List<String> runCheckpointPaths,
+    List<String> profileMemoryPaths
+  ) {
+    static ConnectorConfig empty() {
+      return new ConnectorConfig(null, null, null, null, null, null, null);
     }
   }
 }

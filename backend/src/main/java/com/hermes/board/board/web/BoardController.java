@@ -3,6 +3,7 @@ package com.hermes.board.board.web;
 import com.hermes.board.board.domain.WorkItem;
 import com.hermes.board.board.repository.WorkItemRepository;
 import com.hermes.board.board.service.WorkflowProjectionService;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -49,7 +50,7 @@ public class BoardController {
   }
 
   @PatchMapping("/work-items/{workItemId}")
-  @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
+  @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
   public WorkItemResponse updateWorkItem(@PathVariable Long workItemId, @RequestBody UpdateWorkItemRequest request) {
     WorkItem workItem = workItemRepository.findById(workItemId)
       .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Work item not found"));
@@ -58,11 +59,12 @@ public class BoardController {
       workItem.setStatus(request.status());
     }
     if (request.owner() != null) {
-      workItem.setOwner(request.owner());
+      workItem.setOwner(request.owner().isBlank() ? null : request.owner().trim());
     }
     if (request.priority() != null && !request.priority().isBlank()) {
       workItem.setPriority(request.priority().toUpperCase());
     }
+    workItem.setUpdatedAt(LocalDateTime.now());
 
     return toResponse(workItemRepository.save(workItem));
   }

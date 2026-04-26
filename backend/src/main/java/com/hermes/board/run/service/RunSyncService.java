@@ -18,7 +18,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -65,29 +68,26 @@ public class RunSyncService {
     HermesConnector.NodeConnectionSettings settings = new HermesConnector.NodeConnectionSettings(
       node.getId(),
       node.getBaseUrl(),
-      secretCipher.decrypt(node.getAccessToken())
+      secretCipher.decrypt(node.getAccessToken()),
+      node.getConnectorConfig()
     );
 
-    boolean hasExistingRuns = runRepository.count() > 0;
-    Instant updatedAfter = (!hasExistingRuns || node.getLastSyncedAt() == null)
-      ? null
-      : node.getLastSyncedAt().toInstant(ZoneOffset.UTC);
+    Instant updatedAfter = node.getLastSyncedAt() == null ? null : node.getLastSyncedAt().toInstant(ZoneOffset.UTC);
     List<HermesConnector.HermesRunSnapshot> runs = connector.fetchRuns(settings, updatedAfter);
+    Instant latestRemoteUpdate = updatedAfter;
 
     for (HermesConnector.HermesRunSnapshot snapshot : runs) {
-      Profile profile = pickProfile(node);
+      Profile profile = resolveProfile(node, snapshot);
       if (profile == null) {
         continue;
       }
 
       Run run = runRepository.findByProfileIdAndExternalRunId(profile.getId(), snapshot.externalRunId())
-        .orElseGet(() -> {
-          Run created = new Run();
-          created.setProfile(profile);
-          created.setExternalRunId(snapshot.externalRunId());
-          return created;
-        });
+        .or(() -> runRepository.findByExternalRunIdAndProfileNodeId(snapshot.externalRunId(), node.getId()))
+        .orElseGet(Run::new);
 
+      run.setProfile(profile);
+      run.setExternalRunId(snapshot.externalRunId());
       run.setTitle(snapshot.title());
       run.setStatus(RunStatus.valueOf(snapshot.status()));
       run.setStartedAt(toLocalDateTime(snapshot.startedAt(), LocalDateTime.now(clock)));
@@ -95,9 +95,16 @@ public class RunSyncService {
       run.setUpdatedAt(toLocalDateTime(snapshot.updatedAt(), LocalDateTime.now(clock)));
       run.setBlockerReason(snapshot.blockerReason());
       runRepository.save(run);
+
+      Instant candidateCursor = latestSnapshotInstant(snapshot);
+      if (candidateCursor != null && (latestRemoteUpdate == null || candidateCursor.isAfter(latestRemoteUpdate))) {
+        latestRemoteUpdate = candidateCursor;
+      }
     }
 
-    node.setLastSyncedAt(LocalDateTime.now(clock));
+    if (latestRemoteUpdate != null) {
+      node.setLastSyncedAt(LocalDateTime.ofInstant(latestRemoteUpdate, ZoneOffset.UTC));
+    }
   }
 
   @Transactional
@@ -107,7 +114,8 @@ public class RunSyncService {
     HermesConnector.NodeConnectionSettings settings = new HermesConnector.NodeConnectionSettings(
       node.getId(),
       node.getBaseUrl(),
-      secretCipher.decrypt(node.getAccessToken())
+      secretCipher.decrypt(node.getAccessToken()),
+      node.getConnectorConfig()
     );
 
     HermesConnector.HermesRunDetailSnapshot detail = connector.fetchRunDetail(settings, run.getExternalRunId());
@@ -152,10 +160,23 @@ public class RunSyncService {
     });
   }
 
-  private Profile pickProfile(Node node) {
-    return profileRepository.findAllByNodeIdOrderByDisplayNameAsc(node.getId())
-      .stream()
-      .findFirst()
+  private Profile resolveProfile(Node node, HermesConnector.HermesRunSnapshot snapshot) {
+    if (snapshot.profileKey() != null && !snapshot.profileKey().isBlank()) {
+      return profileRepository.findByNodeIdAndProfileKey(node.getId(), snapshot.profileKey()).orElse(null);
+    }
+
+    return runRepository.findByExternalRunIdAndProfileNodeId(snapshot.externalRunId(), node.getId())
+      .map(Run::getProfile)
+      .orElseGet(() -> {
+        List<Profile> profiles = profileRepository.findAllByNodeIdOrderByDisplayNameAsc(node.getId());
+        return profiles.size() == 1 ? profiles.get(0) : null;
+      });
+  }
+
+  private Instant latestSnapshotInstant(HermesConnector.HermesRunSnapshot snapshot) {
+    return Stream.of(snapshot.updatedAt(), snapshot.finishedAt(), snapshot.startedAt())
+      .filter(Objects::nonNull)
+      .max(Comparator.naturalOrder())
       .orElse(null);
   }
 

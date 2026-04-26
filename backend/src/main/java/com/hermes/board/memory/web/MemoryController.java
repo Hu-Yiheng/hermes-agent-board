@@ -31,6 +31,7 @@ public class MemoryController {
 
   @GetMapping
   @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
+  @Transactional(readOnly = true)
   public List<MemoryEntryResponse> listMemoryEntries() {
     return memoryEntryRepository.findAllByOrderByUpdatedAtDesc().stream()
       .map(this::toResponse)

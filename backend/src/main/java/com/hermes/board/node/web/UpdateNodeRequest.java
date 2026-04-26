@@ -10,6 +10,7 @@ public record UpdateNodeRequest(
   @NotBlank String baseUrl,
   String accessToken,
   @NotNull Boolean enabled,
-  NodeConnectorType connectorType
+  NodeConnectorType connectorType,
+  String connectorConfig
 ) {
 }

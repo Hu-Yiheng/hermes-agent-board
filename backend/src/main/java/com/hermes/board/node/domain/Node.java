@@ -50,6 +50,9 @@ public class Node {
   @Column(name = "last_synced_at")
   private LocalDateTime lastSyncedAt;
 
+  @Column(name = "connector_config", length = 4000)
+  private String connectorConfig;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "connector_type", nullable = false, length = 32)
   private NodeConnectorType connectorType = NodeConnectorType.HERMES_DASHBOARD;
@@ -131,6 +134,14 @@ public class Node {
 
   public void setLastSyncedAt(LocalDateTime lastSyncedAt) {
     this.lastSyncedAt = lastSyncedAt;
+  }
+
+  public String getConnectorConfig() {
+    return connectorConfig;
+  }
+
+  public void setConnectorConfig(String connectorConfig) {
+    this.connectorConfig = connectorConfig;
   }
 
   public NodeConnectorType getConnectorType() {

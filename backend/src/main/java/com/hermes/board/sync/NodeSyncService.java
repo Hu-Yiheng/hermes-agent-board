@@ -37,12 +37,12 @@ public class NodeSyncService {
       HermesConnector.NodeProbeResult probe = connector.ping(new HermesConnector.NodeConnectionSettings(
         node.getId(),
         node.getBaseUrl(),
-        secretCipher.decrypt(node.getAccessToken())
+        secretCipher.decrypt(node.getAccessToken()),
+        node.getConnectorConfig()
       ));
       node.setStatus(probe.online() ? NodeStatus.ONLINE : NodeStatus.OFFLINE);
       node.setLastError(probe.online() ? null : probe.message());
       node.setLastPingAt(LocalDateTime.now(clock));
-      node.setLastSyncedAt(LocalDateTime.now(clock));
     });
   }
 }
