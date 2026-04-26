@@ -1,7 +1,11 @@
 package com.hermes.board.memory.web;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hermes.board.connector.LocalFsHermesWriter;
 import com.hermes.board.memory.domain.MemoryEntry;
 import com.hermes.board.memory.repository.MemoryEntryRepository;
+import com.hermes.board.node.domain.Node;
 import com.hermes.board.review.repository.ReviewItemRepository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,10 +28,19 @@ public class MemoryController {
 
   private final MemoryEntryRepository memoryEntryRepository;
   private final ReviewItemRepository reviewItemRepository;
+  private final LocalFsHermesWriter localFsWriter;
+  private final ObjectMapper objectMapper;
 
-  public MemoryController(MemoryEntryRepository memoryEntryRepository, ReviewItemRepository reviewItemRepository) {
+  public MemoryController(
+    MemoryEntryRepository memoryEntryRepository,
+    ReviewItemRepository reviewItemRepository,
+    LocalFsHermesWriter localFsWriter,
+    ObjectMapper objectMapper
+  ) {
     this.memoryEntryRepository = memoryEntryRepository;
     this.reviewItemRepository = reviewItemRepository;
+    this.localFsWriter = localFsWriter;
+    this.objectMapper = objectMapper;
   }
 
   @GetMapping
@@ -47,6 +60,9 @@ public class MemoryController {
   public MemoryEntryResponse update(@PathVariable Long memoryId, @RequestBody UpdateMemoryEntryRequest request) {
     MemoryEntry memoryEntry = memoryEntryRepository.findById(memoryId)
       .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Memory entry not found"));
+
+    String previousContent = memoryEntry.getContent();
+    String previousStatus = memoryEntry.getStatus();
 
     if (request.content() != null && !request.content().isBlank()) {
       memoryEntry.setContent(request.content());
@@ -68,6 +84,17 @@ public class MemoryController {
         });
     }
 
+    String home = nodeFsHome(memoryEntry);
+    if (home != null && memoryEntry.getSource() != null) {
+      boolean nowArchived = "ARCHIVED".equalsIgnoreCase(memoryEntry.getStatus())
+        && !"ARCHIVED".equalsIgnoreCase(previousStatus);
+      if (nowArchived) {
+        localFsWriter.removeMemoryEntry(home, memoryEntry.getSource(), previousContent);
+      } else if (!previousContent.equals(memoryEntry.getContent())) {
+        localFsWriter.updateMemoryEntry(home, memoryEntry.getSource(), previousContent, memoryEntry.getContent());
+      }
+    }
+
     return toResponse(memoryEntryRepository.save(memoryEntry));
   }
 
@@ -87,6 +114,24 @@ public class MemoryController {
   @PreAuthorize("hasAnyRole('ADMIN', 'REVIEWER')")
   public MemoryEntryResponse unpin(@PathVariable Long memoryId) {
     return update(memoryId, new UpdateMemoryEntryRequest(null, null, false));
+  }
+
+  private String nodeFsHome(MemoryEntry entry) {
+    if (entry.getProfile() == null || entry.getProfile().getNode() == null) {
+      return null;
+    }
+    Node node = entry.getProfile().getNode();
+    String raw = node.getConnectorConfig();
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode parsed = objectMapper.readTree(raw);
+      JsonNode home = parsed.path("localFsHome");
+      return home.isTextual() ? home.asText() : null;
+    } catch (Exception exception) {
+      return null;
+    }
   }
 
   private MemoryEntryResponse toResponse(MemoryEntry memoryEntry) {

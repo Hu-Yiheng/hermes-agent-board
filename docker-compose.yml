@@ -9,12 +9,45 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ./postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hermes -d hermes_agent_board"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
-  redis:
-    image: redis:7
-    container_name: hermes-agent-board-redis
+  backend:
+    build:
+      context: .
+      dockerfile: infra/backend.Dockerfile
+    image: hermes-agent-board/backend:dev
+    container_name: hermes-agent-board-backend
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://postgres:5432/hermes_agent_board
+      DB_USERNAME: hermes
+      DB_PASSWORD: hermes
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-local-dev}
+      APP_ENCRYPTION_SECRET: ${APP_ENCRYPTION_SECRET:-change-me-in-local-dev}
     ports:
-      - "6379:6379"
-    volumes:
-      - ./redis-data:/data
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../infra/frontend.Dockerfile
+    image: hermes-agent-board/frontend:dev
+    container_name: hermes-agent-board-frontend
+    environment:
+      VITE_API_BASE_URL: http://localhost:8080/api
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    profiles:
+      - app

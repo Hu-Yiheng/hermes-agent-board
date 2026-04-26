@@ -1,10 +1,19 @@
 package com.hermes.board.run.web;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hermes.board.automation.domain.Automation;
+import com.hermes.board.automation.repository.AutomationRepository;
+import com.hermes.board.connector.HermesConnector;
+import com.hermes.board.connector.HermesConnectorFactory;
+import com.hermes.board.connector.LocalFsHermesReader;
+import com.hermes.board.node.domain.Node;
 import com.hermes.board.run.domain.Run;
 import com.hermes.board.run.repository.RunCheckpointRepository;
 import com.hermes.board.run.repository.RunEventRepository;
 import com.hermes.board.run.repository.RunRepository;
 import com.hermes.board.run.service.RunSyncService;
+import com.hermes.board.shared.security.SecretCipher;
 import jakarta.persistence.criteria.JoinType;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,17 +38,32 @@ public class RunController {
   private final RunEventRepository runEventRepository;
   private final RunCheckpointRepository runCheckpointRepository;
   private final RunSyncService runSyncService;
+  private final AutomationRepository automationRepository;
+  private final HermesConnectorFactory connectorFactory;
+  private final SecretCipher secretCipher;
+  private final LocalFsHermesReader localFsReader;
+  private final ObjectMapper objectMapper;
 
   public RunController(
     RunRepository runRepository,
     RunEventRepository runEventRepository,
     RunCheckpointRepository runCheckpointRepository,
-    RunSyncService runSyncService
+    RunSyncService runSyncService,
+    AutomationRepository automationRepository,
+    HermesConnectorFactory connectorFactory,
+    SecretCipher secretCipher,
+    LocalFsHermesReader localFsReader,
+    ObjectMapper objectMapper
   ) {
     this.runRepository = runRepository;
     this.runEventRepository = runEventRepository;
     this.runCheckpointRepository = runCheckpointRepository;
     this.runSyncService = runSyncService;
+    this.automationRepository = automationRepository;
+    this.connectorFactory = connectorFactory;
+    this.secretCipher = secretCipher;
+    this.localFsReader = localFsReader;
+    this.objectMapper = objectMapper;
   }
 
   @GetMapping
@@ -148,6 +172,88 @@ public class RunController {
   @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
   public void rollback(@PathVariable Long runId, @PathVariable String checkpointId) {
     runSyncService.rollbackCheckpoint(runId, checkpointId);
+  }
+
+  @PostMapping("/{runId}/promote")
+  @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
+  @Transactional
+  public java.util.Map<String, Object> promote(
+    @PathVariable Long runId,
+    @org.springframework.web.bind.annotation.RequestBody PromoteRunRequest request
+  ) {
+    Run run = runRepository.findById(runId)
+      .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Run not found"));
+    if (run.getProfile() == null || run.getProfile().getNode() == null) {
+      throw new ResponseStatusException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
+        "Run is not attached to a Hermes node");
+    }
+    Node node = run.getProfile().getNode();
+    String home = nodeFsHome(node);
+    String prompt = request.prompt();
+    if ((prompt == null || prompt.isBlank()) && home != null) {
+      prompt = localFsReader.readFirstUserPrompt(home, run.getExternalRunId()).orElse(null);
+    }
+    if (prompt == null || prompt.isBlank()) {
+      throw new ResponseStatusException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
+        "Could not derive a prompt for this run; pass one explicitly");
+    }
+    String schedule = (request.schedule() == null || request.schedule().isBlank()) ? "0 9 * * *" : request.schedule();
+    String name = (request.name() == null || request.name().isBlank())
+      ? ("promoted-" + run.getExternalRunId().substring(0, Math.min(12, run.getExternalRunId().length())))
+      : request.name();
+    String deliver = (request.deliver() == null || request.deliver().isBlank()) ? "local" : request.deliver();
+
+    HermesConnector connector = connectorFactory.create(node.getConnectorType());
+    HermesConnector.NodeConnectionSettings settings = new HermesConnector.NodeConnectionSettings(
+      node.getId(), node.getBaseUrl(), secretCipher.decrypt(node.getAccessToken()), node.getConnectorConfig()
+    );
+    HermesConnector.HermesAutomationSnapshot snapshot;
+    try {
+      snapshot = connector.createAutomation(settings,
+        new HermesConnector.AutomationCreateRequest(name, schedule, prompt, deliver, null, null));
+    } catch (RuntimeException exception) {
+      throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY,
+        "Hermes refused to create the promoted job: " + exception.getMessage(), exception);
+    }
+
+    Automation automation = new Automation();
+    automation.setProfile(run.getProfile());
+    automation.setExternalJobId(snapshot.externalJobId());
+    automation.setName(snapshot.name());
+    automation.setSchedule(snapshot.schedule());
+    automation.setState(snapshot.state());
+    automation.setPrompt(snapshot.prompt() == null ? prompt : snapshot.prompt());
+    automation.setDeliver(snapshot.deliver() == null ? deliver : snapshot.deliver());
+    automation.setLastRunAt(toLocalDateTime(snapshot.lastRunAt()));
+    automation.setNextRunAt(toLocalDateTime(snapshot.nextRunAt()));
+    automation.setCreatedAt(LocalDateTime.now());
+    automation.setUpdatedAt(LocalDateTime.now());
+    Automation saved = automationRepository.save(automation);
+
+    return java.util.Map.of(
+      "automationId", saved.getId(),
+      "externalJobId", saved.getExternalJobId(),
+      "name", saved.getName(),
+      "schedule", saved.getSchedule()
+    );
+  }
+
+  private String nodeFsHome(Node node) {
+    String raw = node.getConnectorConfig();
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode parsed = objectMapper.readTree(raw);
+      JsonNode home = parsed.path("localFsHome");
+      return home.isTextual() ? home.asText() : null;
+    } catch (Exception exception) {
+      return null;
+    }
+  }
+
+  private LocalDateTime toLocalDateTime(java.time.Instant instant) {
+    return instant == null ? null : LocalDateTime.ofInstant(instant, java.time.ZoneOffset.UTC);
   }
 
   private RunSummaryResponse toSummary(Run run) {

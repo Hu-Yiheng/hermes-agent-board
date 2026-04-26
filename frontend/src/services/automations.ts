@@ -53,3 +53,7 @@ export const resumeAutomation = async (automationId: number) => {
   const { data } = await http.post<AutomationItem>(`/automations/${automationId}/resume`);
   return data;
 };
+
+export const deleteAutomation = async (automationId: number) => {
+  await http.delete(`/automations/${automationId}`);
+};

@@ -323,6 +323,82 @@ public class RestClientHermesConnector implements HermesConnector {
     }
   }
 
+  @Override
+  public HermesAutomationSnapshot createAutomation(NodeConnectionSettings settings, AutomationCreateRequest request) {
+    java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+    body.put("name", request.name());
+    body.put("schedule", request.schedule());
+    body.put("prompt", request.prompt() == null ? "" : request.prompt());
+    body.put("deliver", request.deliver() == null ? "local" : request.deliver());
+    if (request.skills() != null && !request.skills().isEmpty()) {
+      body.put("skills", request.skills());
+    }
+    if (request.repeat() != null) {
+      body.put("repeat", request.repeat());
+    }
+    JsonNode response = postJson(settings, "/api/jobs", body);
+    JsonNode job = response.has("job") ? response.path("job") : response;
+    String externalJobId = firstNonBlank(job, "id", "jobId", "cronId");
+    if (externalJobId == null) {
+      throw new HermesConnectorException("Hermes accepted the job but did not return an id");
+    }
+    return new HermesAutomationSnapshot(
+      externalJobId,
+      defaultIfBlank(firstNonBlank(job, "name", "title"), externalJobId),
+      defaultIfBlank(firstScheduleString(job), request.schedule()),
+      normalizeAutomationState(firstAutomationStateValue(job)),
+      firstNonBlank(job, "prompt", "command", "instruction"),
+      firstNonBlank(job, "deliver", "delivery", "channel"),
+      firstInstant(job, "lastRunAt", "last_run_at", "lastRun"),
+      firstInstant(job, "nextRunAt", "next_run_at", "nextRun"),
+      firstDecimal(job, "successRate30d", "success_rate_30d", "successRate"),
+      firstLong(job, "avgDurationMs", "avg_duration_ms"),
+      firstDecimal(job, "avgCostUsd", "avg_cost_usd"),
+      firstInt(job, "selfContainedScore", "self_contained_score"),
+      firstInt(job, "deliveryHealth", "delivery_health"),
+      firstInt(job, "overlapRisk", "overlap_risk")
+    );
+  }
+
+  @Override
+  public void triggerAutomation(NodeConnectionSettings settings, String externalJobId) {
+    post(settings, "/api/jobs/" + urlEncode(externalJobId) + "/run");
+  }
+
+  @Override
+  public void pauseAutomation(NodeConnectionSettings settings, String externalJobId) {
+    post(settings, "/api/jobs/" + urlEncode(externalJobId) + "/pause");
+  }
+
+  @Override
+  public void resumeAutomation(NodeConnectionSettings settings, String externalJobId) {
+    post(settings, "/api/jobs/" + urlEncode(externalJobId) + "/resume");
+  }
+
+  @Override
+  public void deleteAutomation(NodeConnectionSettings settings, String externalJobId) {
+    delete(settings, "/api/jobs/" + urlEncode(externalJobId));
+  }
+
+  private String firstScheduleString(JsonNode item) {
+    String direct = firstNonBlank(item, "schedule_display", "scheduleDisplay", "cron");
+    if (direct != null) {
+      return direct;
+    }
+    JsonNode schedule = item.path("schedule");
+    if (!schedule.isMissingNode() && !schedule.isNull()) {
+      if (schedule.isTextual()) {
+        return schedule.asText();
+      }
+      return firstNonBlank(schedule, "expr", "expression", "display", "cron");
+    }
+    return null;
+  }
+
+  private String firstAutomationStateValue(JsonNode item) {
+    return firstAutomationState(item);
+  }
+
   private JsonNode getFirstArray(NodeConnectionSettings settings, List<String> paths, String... nestedKeys) {
     HermesConnectorException lastException = null;
     for (String path : paths) {
@@ -387,6 +463,50 @@ public class RestClientHermesConnector implements HermesConnector {
   private void post(NodeConnectionSettings settings, String path) {
     try {
       restClient.post()
+        .uri(resolveUrl(settings.baseUrl(), path))
+        .headers(headers -> {
+          if (settings.accessToken() != null && !settings.accessToken().isBlank()) {
+            headers.setBearerAuth(settings.accessToken());
+            headers.set("X-API-Key", settings.accessToken());
+          }
+        })
+        .retrieve()
+        .toBodilessEntity();
+    } catch (RestClientResponseException | ResourceAccessException exception) {
+      throw new HermesConnectorException(exception.getMessage(), exception);
+    } catch (Exception exception) {
+      throw new HermesConnectorException("Failed to call Hermes", exception);
+    }
+  }
+
+  private JsonNode postJson(NodeConnectionSettings settings, String path, Object payload) {
+    try {
+      String body = restClient.post()
+        .uri(resolveUrl(settings.baseUrl(), path))
+        .headers(headers -> {
+          headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+          if (settings.accessToken() != null && !settings.accessToken().isBlank()) {
+            headers.setBearerAuth(settings.accessToken());
+            headers.set("X-API-Key", settings.accessToken());
+          }
+        })
+        .body(payload)
+        .retrieve()
+        .body(String.class);
+      if (body == null || body.isBlank()) {
+        return objectMapper.createObjectNode();
+      }
+      return objectMapper.readTree(body);
+    } catch (RestClientResponseException | ResourceAccessException exception) {
+      throw new HermesConnectorException(exception.getMessage(), exception);
+    } catch (Exception exception) {
+      throw new HermesConnectorException("Failed to call Hermes", exception);
+    }
+  }
+
+  private void delete(NodeConnectionSettings settings, String path) {
+    try {
+      restClient.delete()
         .uri(resolveUrl(settings.baseUrl(), path))
         .headers(headers -> {
           if (settings.accessToken() != null && !settings.accessToken().isBlank()) {

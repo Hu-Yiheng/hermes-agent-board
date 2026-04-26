@@ -1,7 +1,10 @@
 package com.hermes.board.run.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hermes.board.connector.HermesConnector;
 import com.hermes.board.connector.HermesConnectorFactory;
+import com.hermes.board.connector.LocalFsHermesReader;
 import com.hermes.board.node.domain.Node;
 import com.hermes.board.node.domain.Profile;
 import com.hermes.board.node.repository.NodeRepository;
@@ -37,6 +40,8 @@ public class RunSyncService {
   private final RunCheckpointRepository runCheckpointRepository;
   private final HermesConnectorFactory connectorFactory;
   private final SecretCipher secretCipher;
+  private final LocalFsHermesReader localFsReader;
+  private final ObjectMapper objectMapper;
   private final Clock clock;
 
   public RunSyncService(
@@ -47,6 +52,8 @@ public class RunSyncService {
     RunCheckpointRepository runCheckpointRepository,
     HermesConnectorFactory connectorFactory,
     SecretCipher secretCipher,
+    LocalFsHermesReader localFsReader,
+    ObjectMapper objectMapper,
     Clock clock
   ) {
     this.nodeRepository = nodeRepository;
@@ -56,7 +63,23 @@ public class RunSyncService {
     this.runCheckpointRepository = runCheckpointRepository;
     this.connectorFactory = connectorFactory;
     this.secretCipher = secretCipher;
+    this.localFsReader = localFsReader;
+    this.objectMapper = objectMapper;
     this.clock = clock;
+  }
+
+  private String localFsHome(Node node) {
+    String raw = node.getConnectorConfig();
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode parsed = objectMapper.readTree(raw);
+      JsonNode home = parsed.path("localFsHome");
+      return home.isTextual() ? home.asText() : null;
+    } catch (Exception exception) {
+      return null;
+    }
   }
 
   @Transactional
@@ -130,16 +153,44 @@ public class RunSyncService {
       node.getConnectorConfig()
     );
 
-    HermesConnector.HermesRunDetailSnapshot detail = connector.fetchRunDetail(settings, run.getExternalRunId());
-    List<HermesConnector.HermesLogEntry> logs = connector.fetchRunLogs(settings, run.getExternalRunId());
-    List<HermesConnector.HermesCheckpointSnapshot> checkpoints = connector.fetchRunCheckpoints(settings, run.getExternalRunId());
+    String home = localFsHome(node);
+    List<HermesConnector.HermesTimelineEvent> timeline;
+    List<HermesConnector.HermesLogEntry> logs;
+    List<HermesConnector.HermesCheckpointSnapshot> checkpoints;
+    String resolvedTitle = run.getTitle();
+    String resolvedStatus = run.getStatus().name();
 
-    run.setTitle(detail.title());
-    run.setStatus(RunStatus.valueOf(detail.status()));
+    if (home != null && !home.isBlank()) {
+      timeline = localFsReader.readSessionEvents(home, run.getExternalRunId());
+      logs = List.of();
+      checkpoints = List.of();
+    } else {
+      try {
+        HermesConnector.HermesRunDetailSnapshot detail = connector.fetchRunDetail(settings, run.getExternalRunId());
+        timeline = detail.timeline();
+        resolvedTitle = detail.title();
+        resolvedStatus = detail.status();
+      } catch (RuntimeException exception) {
+        timeline = List.of();
+      }
+      try {
+        logs = connector.fetchRunLogs(settings, run.getExternalRunId());
+      } catch (RuntimeException exception) {
+        logs = List.of();
+      }
+      try {
+        checkpoints = connector.fetchRunCheckpoints(settings, run.getExternalRunId());
+      } catch (RuntimeException exception) {
+        checkpoints = List.of();
+      }
+    }
+
+    run.setTitle(resolvedTitle);
+    run.setStatus(RunStatus.valueOf(resolvedStatus));
     run.setUpdatedAt(LocalDateTime.now(clock));
 
     runEventRepository.deleteAllByRun(run);
-    detail.timeline().forEach(event -> {
+    timeline.forEach(event -> {
       RunEvent timelineEvent = new RunEvent();
       timelineEvent.setRun(run);
       timelineEvent.setEventType("TIMELINE");

@@ -43,6 +43,19 @@ public class LocalFsHermesReader {
       return List.of();
     }
     String url = "jdbc:sqlite:" + stateDb.toAbsolutePath();
+
+    java.util.Map<String, Integer> childCounts = new java.util.HashMap<>();
+    try (Connection connection = DriverManager.getConnection(url);
+         PreparedStatement countStmt = connection.prepareStatement(
+           "select parent_session_id, count(*) c from sessions where parent_session_id is not null group by parent_session_id");
+         ResultSet rs = countStmt.executeQuery()) {
+      while (rs.next()) {
+        childCounts.put(rs.getString(1), rs.getInt(2));
+      }
+    } catch (SQLException exception) {
+      log.warn("Failed counting child sessions in {}: {}", stateDb, exception.getMessage());
+    }
+
     String sql = "select id, source, model, billing_provider, parent_session_id, started_at, ended_at, "
       + "end_reason, message_count, tool_call_count, input_tokens, output_tokens, "
       + "estimated_cost_usd, actual_cost_usd, title from sessions order by started_at desc";
@@ -62,13 +75,15 @@ public class LocalFsHermesReader {
           : 0L;
         BigDecimal cost = readCost(rs);
         Integer toolCalls = readNullableInt(rs, "tool_call_count");
-        Integer messageCount = readNullableInt(rs, "message_count");
+        String sessionId = rs.getString("id");
+        Integer childCount = childCounts.get(sessionId);
+        String parentId = rs.getString("parent_session_id");
         String title = rs.getString("title");
         if (title == null || title.isBlank()) {
-          title = endReason == null ? rs.getString("id") : endReason + " · " + rs.getString("id");
+          title = endReason == null ? sessionId : endReason + " · " + sessionId;
         }
         snapshots.add(new HermesConnector.HermesRunSnapshot(
-          rs.getString("id"),
+          sessionId,
           title,
           status,
           null,
@@ -81,11 +96,11 @@ public class LocalFsHermesReader {
           rs.getString("billing_provider"),
           durationMs == 0 ? null : durationMs,
           toolCalls,
-          messageCount,
+          childCount,
           cost,
           null,
           null,
-          rs.getString("parent_session_id") != null ? Boolean.TRUE : null
+          parentId != null ? Boolean.TRUE : null
         ));
       }
     } catch (SQLException exception) {
@@ -93,6 +108,112 @@ public class LocalFsHermesReader {
     }
     return snapshots;
   }
+
+  public java.util.Optional<String> readFirstUserPrompt(String home, String sessionId) {
+    Path stateDb = Path.of(home, "state.db");
+    if (!Files.exists(stateDb) || sessionId == null || sessionId.isBlank()) {
+      return java.util.Optional.empty();
+    }
+    String url = "jdbc:sqlite:" + stateDb.toAbsolutePath();
+    String sql = "select content from messages where session_id = ? and role = 'user' order by timestamp asc, id asc limit 1";
+    try (Connection connection = DriverManager.getConnection(url);
+         PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, sessionId);
+      try (ResultSet rs = statement.executeQuery()) {
+        if (rs.next()) {
+          String content = rs.getString(1);
+          return java.util.Optional.ofNullable(content);
+        }
+      }
+    } catch (SQLException exception) {
+      log.warn("Failed reading first user prompt for {}: {}", sessionId, exception.getMessage());
+    }
+    return java.util.Optional.empty();
+  }
+
+  public List<HermesConnector.HermesTimelineEvent> readSessionEvents(String home, String sessionId) {
+    Path stateDb = Path.of(home, "state.db");
+    if (!Files.exists(stateDb) || sessionId == null || sessionId.isBlank()) {
+      return List.of();
+    }
+    String url = "jdbc:sqlite:" + stateDb.toAbsolutePath();
+    String sql = "select role, content, tool_calls, tool_name, finish_reason, timestamp "
+      + "from messages where session_id = ? order by timestamp asc, id asc";
+    List<HermesConnector.HermesTimelineEvent> events = new ArrayList<>();
+    try (Connection connection = DriverManager.getConnection(url);
+         PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, sessionId);
+      try (ResultSet rs = statement.executeQuery()) {
+        while (rs.next()) {
+          Instant when = epochInstant(rs.getDouble("timestamp"));
+          String role = rs.getString("role");
+          String content = rs.getString("content");
+          String toolCalls = rs.getString("tool_calls");
+          String toolName = rs.getString("tool_name");
+          String finishReason = rs.getString("finish_reason");
+
+          String category = role == null ? "message" : role;
+          String message = summariseContent(content, toolName, finishReason);
+          if (message == null || message.isBlank()) {
+            if (toolCalls != null && !toolCalls.isBlank()) {
+              message = summariseToolCalls(toolCalls);
+              category = "tool_call";
+            } else if (finishReason != null) {
+              message = "[" + finishReason + "]";
+            } else {
+              message = "[" + category + "]";
+            }
+          }
+          events.add(new HermesConnector.HermesTimelineEvent(when, category, message));
+
+          if (toolCalls != null && !toolCalls.isBlank() && !"tool_call".equals(category)) {
+            String summary = summariseToolCalls(toolCalls);
+            if (summary != null) {
+              events.add(new HermesConnector.HermesTimelineEvent(when, "tool_call", summary));
+            }
+          }
+        }
+      }
+    } catch (SQLException exception) {
+      log.warn("Failed reading messages for session {}: {}", sessionId, exception.getMessage());
+    }
+    return events;
+  }
+
+  private String summariseContent(String content, String toolName, String finishReason) {
+    if (content == null || content.isBlank()) {
+      return null;
+    }
+    String text = content;
+    if (text.length() > 800) {
+      text = text.substring(0, 800) + "…";
+    }
+    if (toolName != null && !toolName.isBlank()) {
+      return toolName + ": " + text;
+    }
+    if (finishReason != null && !finishReason.isBlank()) {
+      return text + " [" + finishReason + "]";
+    }
+    return text;
+  }
+
+  private String summariseToolCalls(String json) {
+    if (json == null || json.isBlank() || "null".equalsIgnoreCase(json)) {
+      return null;
+    }
+    java.util.regex.Matcher matcher = TOOL_CALL_NAME.matcher(json);
+    List<String> names = new ArrayList<>();
+    while (matcher.find()) {
+      names.add(matcher.group(1));
+    }
+    if (names.isEmpty()) {
+      return "tool_call: " + (json.length() > 160 ? json.substring(0, 160) + "…" : json);
+    }
+    return "tool_call → " + String.join(", ", names);
+  }
+
+  private static final java.util.regex.Pattern TOOL_CALL_NAME =
+    java.util.regex.Pattern.compile("\"function\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"");
 
   public List<HermesConnector.HermesMemorySnapshot> readMemories(String home) {
     Path memoryDir = Path.of(home, "memories");

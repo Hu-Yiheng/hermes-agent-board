@@ -95,3 +95,22 @@ export const fetchRunDetail = async (runId: string | number) => {
 export const rollbackCheckpoint = async (runId: number, checkpointId: string) => {
   await http.post(`/runs/${runId}/checkpoints/${encodeURIComponent(checkpointId)}/rollback`);
 };
+
+export type PromoteRunPayload = {
+  name?: string;
+  schedule?: string;
+  prompt?: string;
+  deliver?: string;
+};
+
+export type PromoteRunResult = {
+  automationId: number;
+  externalJobId: string;
+  name: string;
+  schedule: string;
+};
+
+export const promoteRun = async (runId: number, payload: PromoteRunPayload = {}) => {
+  const { data } = await http.post<PromoteRunResult>(`/runs/${runId}/promote`, payload);
+  return data;
+};

@@ -10,9 +10,35 @@
         </p>
       </div>
       <div class="run-detail-actions">
+        <el-button
+          :disabled="detail.status !== 'SUCCEEDED'"
+          type="success"
+          @click="openPromote"
+        >Promote to Cron</el-button>
         <el-button :disabled="!detail.checkpoints.length" @click="rollbackLatest">Rollback Last Checkpoint</el-button>
         <el-button type="primary" @click="reload">Refresh</el-button>
       </div>
+
+      <el-dialog v-model="promoteOpen" title="Promote run to cron" width="540px">
+        <el-form label-position="top">
+          <el-form-item label="Cron name">
+            <el-input v-model="promoteForm.name" placeholder="e.g. daily-summary" />
+          </el-form-item>
+          <el-form-item label="Schedule (cron expression)">
+            <el-input v-model="promoteForm.schedule" placeholder="0 9 * * *" />
+          </el-form-item>
+          <el-form-item label="Delivery target">
+            <el-input v-model="promoteForm.deliver" placeholder="local" />
+          </el-form-item>
+          <el-form-item label="Prompt (leave empty to derive from run)">
+            <el-input v-model="promoteForm.prompt" type="textarea" :rows="4" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="promoteOpen = false">Cancel</el-button>
+          <el-button type="primary" :loading="promoting" @click="submitPromote">Create cron</el-button>
+        </template>
+      </el-dialog>
     </header>
 
     <el-row :gutter="16" class="metric-row">
@@ -76,9 +102,44 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { fetchRunDetail, rollbackCheckpoint, type RunDetail } from "../services/runs";
+import { fetchRunDetail, promoteRun, rollbackCheckpoint, type RunDetail } from "../services/runs";
+
+const router = useRouter();
+const promoteOpen = ref(false);
+const promoting = ref(false);
+const promoteForm = ref({ name: "", schedule: "0 9 * * *", deliver: "local", prompt: "" });
+
+const openPromote = () => {
+  promoteForm.value = {
+    name: `promoted-${detail.value.externalRunId.slice(0, 12)}`,
+    schedule: "0 9 * * *",
+    deliver: "local",
+    prompt: ""
+  };
+  promoteOpen.value = true;
+};
+
+const submitPromote = async () => {
+  promoting.value = true;
+  try {
+    const result = await promoteRun(detail.value.id, {
+      name: promoteForm.value.name,
+      schedule: promoteForm.value.schedule,
+      deliver: promoteForm.value.deliver,
+      prompt: promoteForm.value.prompt || undefined
+    });
+    ElMessage.success(`Created Hermes cron ${result.name} (${result.externalJobId})`);
+    promoteOpen.value = false;
+    await router.push("/automations");
+  } catch (error: any) {
+    const message = error?.response?.data?.message || error?.message || "Hermes refused the promotion";
+    ElMessage.error(`Promote failed: ${message}`);
+  } finally {
+    promoting.value = false;
+  }
+};
 
 const route = useRoute();
 const detail = ref<RunDetail>({

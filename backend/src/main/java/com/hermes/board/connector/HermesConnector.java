@@ -26,6 +26,26 @@ public interface HermesConnector {
 
   void rollbackCheckpoint(NodeConnectionSettings settings, String externalRunId, String checkpointId);
 
+  HermesAutomationSnapshot createAutomation(NodeConnectionSettings settings, AutomationCreateRequest request);
+
+  void triggerAutomation(NodeConnectionSettings settings, String externalJobId);
+
+  void pauseAutomation(NodeConnectionSettings settings, String externalJobId);
+
+  void resumeAutomation(NodeConnectionSettings settings, String externalJobId);
+
+  void deleteAutomation(NodeConnectionSettings settings, String externalJobId);
+
+  record AutomationCreateRequest(
+    String name,
+    String schedule,
+    String prompt,
+    String deliver,
+    List<String> skills,
+    Integer repeat
+  ) {
+  }
+
   record NodeConnectionSettings(
     Long nodeId,
     String baseUrl,

@@ -80,11 +80,12 @@
           </el-tooltip>
         </template>
       </el-table-column>
-      <el-table-column label="Actions" width="280" fixed="right">
+      <el-table-column label="Actions" width="320" fixed="right">
         <template #default="{ row }">
           <el-button text type="primary" @click="trigger(row)">Trigger</el-button>
           <el-button v-if="row.state === 'ACTIVE'" text type="warning" @click="pause(row)">Pause</el-button>
           <el-button v-else text type="success" @click="resume(row)">Resume</el-button>
+          <el-button text type="danger" @click="remove(row)">Delete</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -121,9 +122,10 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
   createAutomation,
+  deleteAutomation,
   fetchAutomations,
   pauseAutomation,
   resumeAutomation,
@@ -222,6 +224,24 @@ const resume = async (automation: AutomationItem) => {
     await loadAutomations();
   } catch {
     ElMessage.error("Failed to resume");
+  }
+};
+
+const remove = async (automation: AutomationItem) => {
+  try {
+    await ElMessageBox.confirm(`Delete automation "${automation.name}"? This also removes the cron job from Hermes.`, "Confirm", {
+      type: "warning"
+    });
+  } catch {
+    return;
+  }
+  try {
+    await deleteAutomation(automation.id);
+    ElMessage.success("Automation deleted");
+    await loadAutomations();
+  } catch (error: any) {
+    const message = error?.response?.data?.message || error?.message || "Hermes refused the delete";
+    ElMessage.error(`Delete failed: ${message}`);
   }
 };
 
