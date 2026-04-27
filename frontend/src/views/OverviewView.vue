@@ -84,12 +84,12 @@
     <el-row :gutter="16" class="overview-row">
       <el-col :span="12">
         <el-card shadow="hover" header="Cost Trend">
-          <BarTrend :points="payload.costTrend" prefix="$" />
+          <Chart :option="trendLineOption(payload.costTrend, { yLabel: 'USD', valueFormatter: (v: number) => `$${v.toFixed(2)}` })" :height="200" />
         </el-card>
       </el-col>
       <el-col :span="12">
         <el-card shadow="hover" header="Success Trend (%)">
-          <BarTrend :points="payload.successTrend" suffix="%" />
+          <Chart :option="successTrendOption(payload.successTrend)" :height="200" />
         </el-card>
       </el-col>
     </el-row>
@@ -133,7 +133,8 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { fetchOverview, type OverviewPayload } from "../services/overview";
 import { fetchNodes, type NodeItem, type NodeProfile } from "../services/nodes";
-import BarTrend from "../components/BarTrend.vue";
+import Chart from "../components/Chart.vue";
+import { successTrendOption, trendLineOption } from "../components/chartOptions";
 
 type FlatProfile = NodeProfile & { nodeName: string };
 

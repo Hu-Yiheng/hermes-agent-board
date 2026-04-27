@@ -26,6 +26,17 @@ export type RunSummary = {
   updatedAt: string | null;
 };
 
+export type RunChild = {
+  id: number;
+  externalRunId: string;
+  title: string;
+  status: string;
+  model: string | null;
+  durationMs: number | null;
+  estimatedCostUsd: number | null;
+  startedAt: string | null;
+};
+
 export type RunDetail = {
   id: number;
   externalRunId: string;
@@ -45,6 +56,8 @@ export type RunDetail = {
   rootCauseCategory: string | null;
   hasCheckpoint: boolean;
   needsReview: boolean;
+  parentExternalRunId: string | null;
+  parentRunId: number | null;
   startedAt: string | null;
   finishedAt: string | null;
   syncedAt: string;
@@ -63,6 +76,7 @@ export type RunDetail = {
     createdAt: string | null;
     summary: string;
   }>;
+  childRuns: RunChild[];
 };
 
 export type RunListPayload = {
@@ -87,8 +101,8 @@ export const fetchRuns = async (params: RunQuery = {}) => {
   return data;
 };
 
-export const fetchRunDetail = async (runId: string | number) => {
-  const { data } = await http.get<RunDetail>(`/runs/${runId}`);
+export const fetchRunDetail = async (runId: string | number, refresh = false) => {
+  const { data } = await http.get<RunDetail>(`/runs/${runId}`, refresh ? { params: { refresh: true } } : undefined);
   return data;
 };
 

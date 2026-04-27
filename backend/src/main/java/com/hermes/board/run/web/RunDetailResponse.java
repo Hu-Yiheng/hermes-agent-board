@@ -23,11 +23,14 @@ public record RunDetailResponse(
   String rootCauseCategory,
   boolean hasCheckpoint,
   boolean needsReview,
+  String parentExternalRunId,
+  Long parentRunId,
   LocalDateTime startedAt,
   LocalDateTime finishedAt,
   LocalDateTime syncedAt,
   List<RunTimelineItemResponse> timeline,
   List<RunLogItemResponse> logs,
-  List<RunCheckpointResponse> checkpoints
+  List<RunCheckpointResponse> checkpoints,
+  List<RunChildResponse> childRuns
 ) {
 }

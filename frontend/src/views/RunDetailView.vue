@@ -7,6 +7,12 @@
           <el-tag :type="statusTagType(detail.status)">{{ detail.status }}</el-tag>
           <span>· {{ detail.profileName || "-" }} on {{ detail.sourceNode || "-" }}</span>
           <el-tag v-if="detail.needsReview" type="warning" size="small">Needs Review</el-tag>
+          <el-tag v-if="livePolling" type="warning" size="small">Live (auto-refresh)</el-tag>
+        </p>
+        <p v-if="detail.parentExternalRunId" class="run-detail-subtitle">
+          <span>↩</span>
+          <RouterLink v-if="detail.parentRunId" :to="`/runs/${detail.parentRunId}`">parent run · {{ detail.parentExternalRunId }}</RouterLink>
+          <span v-else class="run-detail-meta">parent {{ detail.parentExternalRunId }} (not synced yet)</span>
         </p>
       </div>
       <div class="run-detail-actions">
@@ -91,6 +97,31 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
+      <el-tab-pane :label="`Child Runs (${detail.childRuns?.length ?? 0})`">
+        <el-table :data="detail.childRuns" empty-text="This run did not delegate to sub-agents." size="small">
+          <el-table-column label="Child" min-width="220">
+            <template #default="{ row }">
+              <RouterLink :to="`/runs/${row.id}`">{{ row.title || row.externalRunId }}</RouterLink>
+              <p class="run-detail-meta">{{ row.externalRunId }}</p>
+            </template>
+          </el-table-column>
+          <el-table-column label="Status" width="120">
+            <template #default="{ row }">
+              <el-tag :type="statusTagType(row.status)" size="small">{{ row.status }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="model" label="Model" width="140" />
+          <el-table-column label="Duration" width="120">
+            <template #default="{ row }">{{ formatDuration(row.durationMs) }}</template>
+          </el-table-column>
+          <el-table-column label="Cost" width="120">
+            <template #default="{ row }">${{ Number(row.estimatedCostUsd || 0).toFixed(4) }}</template>
+          </el-table-column>
+          <el-table-column label="Started" width="200">
+            <template #default="{ row }">{{ formatTime(row.startedAt) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
       <el-tab-pane label="Actions">
         <el-alert type="info" show-icon :closable="false">
           Retry / promote / mark root cause flow stubs are wired through the Board and Review APIs. Use those pages for full workflows.
@@ -101,12 +132,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { fetchRunDetail, promoteRun, rollbackCheckpoint, type RunDetail } from "../services/runs";
 
 const router = useRouter();
+const livePolling = ref(false);
+let pollHandle: ReturnType<typeof setInterval> | null = null;
 const promoteOpen = ref(false);
 const promoting = ref(false);
 const promoteForm = ref({ name: "", schedule: "0 9 * * *", deliver: "local", prompt: "" });
@@ -163,10 +196,13 @@ const detail = ref<RunDetail>({
   needsReview: false,
   startedAt: null,
   finishedAt: null,
+  parentExternalRunId: null,
+  parentRunId: null,
   syncedAt: "",
   timeline: [],
   logs: [],
-  checkpoints: []
+  checkpoints: [],
+  childRuns: []
 });
 
 const summaryCards = computed(() => [
@@ -187,10 +223,38 @@ const summaryCards = computed(() => [
   }
 ]);
 
-const reload = async () => {
+const reload = async (refresh = false) => {
   const runId = String(route.params.runId || "1");
-  detail.value = await fetchRunDetail(runId);
+  detail.value = await fetchRunDetail(runId, refresh);
 };
+
+const stopPolling = () => {
+  if (pollHandle) {
+    clearInterval(pollHandle);
+    pollHandle = null;
+  }
+  livePolling.value = false;
+};
+
+const ensurePolling = () => {
+  if (detail.value.status === "RUNNING") {
+    if (!pollHandle) {
+      livePolling.value = true;
+      pollHandle = setInterval(() => {
+        reload(true).catch(() => undefined);
+      }, 4000);
+    }
+  } else {
+    stopPolling();
+  }
+};
+
+watch(() => detail.value.status, ensurePolling);
+onUnmounted(stopPolling);
+watch(() => route.params.runId, async () => {
+  stopPolling();
+  await reload();
+});
 
 const rollback = async (checkpointId: string) => {
   try {
@@ -246,7 +310,7 @@ const formatTime = (input: string | null) => {
   return new Date(input).toLocaleString();
 };
 
-onMounted(reload);
+onMounted(() => reload());
 </script>
 
 <style scoped>
@@ -275,6 +339,12 @@ onMounted(reload);
 .run-detail-actions {
   display: flex;
   gap: 12px;
+}
+
+.run-detail-meta {
+  margin: 4px 0 0;
+  color: #6b7c8d;
+  font-size: 12px;
 }
 
 .metric-row :deep(.el-col) {

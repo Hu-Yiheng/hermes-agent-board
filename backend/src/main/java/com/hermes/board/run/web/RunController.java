@@ -119,12 +119,18 @@ public class RunController {
   @GetMapping("/{runId}")
   @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'REVIEWER')")
   @Transactional
-  public RunDetailResponse getRun(@PathVariable Long runId) {
+  public RunDetailResponse getRun(@PathVariable Long runId, @org.springframework.web.bind.annotation.RequestParam(required = false) Boolean refresh) {
     Run run = runRepository.findById(runId)
       .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Run not found"));
 
-    if (runEventRepository.findAllByRunOrderByCreatedAtAsc(run).isEmpty()) {
-      runSyncService.hydrateRunDetail(run);
+    boolean alreadyHydrated = !runEventRepository.findAllByRunOrderByCreatedAtAsc(run).isEmpty();
+    boolean shouldRefresh = Boolean.TRUE.equals(refresh) || run.getStatus() == com.hermes.board.run.domain.RunStatus.RUNNING;
+    if (!alreadyHydrated || shouldRefresh) {
+      try {
+        runSyncService.hydrateRunDetail(run);
+      } catch (RuntimeException ignored) {
+        // hydrate is best-effort; existing events still shown
+      }
     }
 
     List<RunTimelineItemResponse> timeline = runEventRepository.findAllByRunOrderByCreatedAtAsc(run).stream()
@@ -139,6 +145,27 @@ public class RunController {
     List<RunCheckpointResponse> checkpoints = runCheckpointRepository.findAllByRunOrderByCreatedAtAsc(run).stream()
       .map(checkpoint -> new RunCheckpointResponse(checkpoint.getExternalCheckpointId(), checkpoint.getCreatedAt(), checkpoint.getSummary()))
       .toList();
+
+    List<RunChildResponse> childRuns = runRepository
+      .findAllByParentExternalRunIdOrderByStartedAtAsc(run.getExternalRunId()).stream()
+      .map(child -> new RunChildResponse(
+        child.getId(),
+        child.getExternalRunId(),
+        child.getTitle(),
+        child.getStatus().name(),
+        child.getModel(),
+        child.getDurationMs(),
+        child.getEstimatedCostUsd(),
+        child.getStartedAt()
+      ))
+      .toList();
+
+    Long parentRunId = null;
+    if (run.getParentExternalRunId() != null) {
+      parentRunId = runRepository.findFirstByExternalRunId(run.getParentExternalRunId())
+        .map(Run::getId)
+        .orElse(null);
+    }
 
     return new RunDetailResponse(
       run.getId(),
@@ -159,12 +186,15 @@ public class RunController {
       run.getRootCauseCategory(),
       run.isHasCheckpoint(),
       run.isNeedsReview(),
+      run.getParentExternalRunId(),
+      parentRunId,
       run.getStartedAt(),
       run.getFinishedAt(),
       run.getUpdatedAt() == null ? LocalDateTime.now() : run.getUpdatedAt(),
       timeline,
       logs,
-      checkpoints
+      checkpoints,
+      childRuns
     );
   }
 

@@ -30,19 +30,15 @@
 
     <el-row :gutter="16" class="analytics-row">
       <el-col :span="12">
-        <el-card shadow="hover" header="Daily Volume">
-          <BarTrend
-            :points="payload.daily.map((point) => ({ date: point.date, value: point.runCount }))"
-            suffix=" runs"
-          />
+        <el-card shadow="hover" header="Daily Volume + Cost">
+          <Chart v-if="payload.daily.length" :option="dailyVolumeOption(payload.daily)" :height="240" />
+          <el-empty v-else description="No daily metrics." :image-size="80" />
         </el-card>
       </el-col>
       <el-col :span="12">
         <el-card shadow="hover" header="Daily Success Rate (%)">
-          <BarTrend
-            :points="payload.daily.map((point) => ({ date: point.date, value: point.successRate }))"
-            suffix="%"
-          />
+          <Chart v-if="payload.daily.length" :option="dailySuccessOption(payload.daily)" :height="240" />
+          <el-empty v-else description="No daily metrics." :image-size="80" />
         </el-card>
       </el-col>
     </el-row>
@@ -71,14 +67,7 @@
       </el-col>
       <el-col :span="10">
         <el-card shadow="hover" header="Failure Categories">
-          <ul v-if="payload.errorCategories.length" class="overview-list">
-            <li v-for="category in payload.errorCategories" :key="category.category">
-              <div class="overview-list-row">
-                <strong>{{ category.category }}</strong>
-                <span>{{ category.count }}</span>
-              </div>
-            </li>
-          </ul>
+          <Chart v-if="payload.errorCategories.length" :option="errorCategoryOption(payload.errorCategories)" :height="240" />
           <el-empty v-else description="No failures detected." :image-size="80" />
         </el-card>
       </el-col>
@@ -105,7 +94,8 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { fetchAnalytics, type AnalyticsPayload } from "../services/analytics";
 import { fetchNodes, type NodeItem, type NodeProfile } from "../services/nodes";
-import BarTrend from "../components/BarTrend.vue";
+import Chart from "../components/Chart.vue";
+import { dailySuccessOption, dailyVolumeOption, errorCategoryOption } from "../components/chartOptions";
 
 const filters = reactive({ profileId: undefined as number | undefined, days: 30 });
 

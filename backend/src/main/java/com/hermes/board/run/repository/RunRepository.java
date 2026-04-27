@@ -15,4 +15,8 @@ public interface RunRepository extends JpaRepository<Run, Long>, JpaSpecificatio
   Optional<Run> findById(Long id);
 
   long countByUpdatedAtAfter(LocalDateTime updatedAt);
+
+  java.util.List<Run> findAllByParentExternalRunIdOrderByStartedAtAsc(String parentExternalRunId);
+
+  Optional<Run> findFirstByExternalRunId(String externalRunId);
 }

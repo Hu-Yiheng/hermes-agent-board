@@ -99,7 +99,8 @@ public interface HermesConnector {
     BigDecimal estimatedCostUsd,
     String failureStage,
     String rootCauseCategory,
-    Boolean takeover
+    Boolean takeover,
+    String parentExternalRunId
   ) {
   }
 

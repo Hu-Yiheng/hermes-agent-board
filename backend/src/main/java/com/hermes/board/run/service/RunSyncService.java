@@ -129,6 +129,7 @@ public class RunSyncService {
       if (Boolean.TRUE.equals(snapshot.takeover()) || run.getStatus() == RunStatus.FAILED || run.getStatus() == RunStatus.BLOCKED) {
         run.setNeedsReview(true);
       }
+      run.setParentExternalRunId(snapshot.parentExternalRunId());
       runRepository.save(run);
 
       Instant candidateCursor = latestSnapshotInstant(snapshot);

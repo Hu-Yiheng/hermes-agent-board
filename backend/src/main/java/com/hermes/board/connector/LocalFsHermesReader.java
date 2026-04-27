@@ -100,7 +100,8 @@ public class LocalFsHermesReader {
           cost,
           null,
           null,
-          parentId != null ? Boolean.TRUE : null
+          parentId != null ? Boolean.TRUE : null,
+          parentId
         ));
       }
     } catch (SQLException exception) {

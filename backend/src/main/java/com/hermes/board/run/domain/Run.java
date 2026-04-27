@@ -82,8 +82,19 @@ public class Run {
   @Column(name = "needs_review", nullable = false)
   private boolean needsReview;
 
+  @Column(name = "parent_external_run_id", length = 128)
+  private String parentExternalRunId;
+
   public Long getId() {
     return id;
+  }
+
+  public String getParentExternalRunId() {
+    return parentExternalRunId;
+  }
+
+  public void setParentExternalRunId(String parentExternalRunId) {
+    this.parentExternalRunId = parentExternalRunId;
   }
 
   public Profile getProfile() {

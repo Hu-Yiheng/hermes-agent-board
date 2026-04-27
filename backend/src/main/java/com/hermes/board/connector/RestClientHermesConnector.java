@@ -154,7 +154,8 @@ public class RestClientHermesConnector implements HermesConnector {
         firstDecimal(item, "estimatedCostUsd", "estimated_cost_usd", "costUsd", "cost_usd", "cost"),
         firstNonBlank(item, "failureStage", "failure_stage"),
         firstNonBlank(item, "rootCauseCategory", "root_cause_category", "errorCategory"),
-        firstBoolean(item, "humanTakeover", "takeover", "needsHuman")
+        firstBoolean(item, "humanTakeover", "takeover", "needsHuman"),
+        firstNonBlank(item, "parentRunId", "parent_run_id", "parentSessionId", "parent_session_id")
       ));
     });
     return runs;
