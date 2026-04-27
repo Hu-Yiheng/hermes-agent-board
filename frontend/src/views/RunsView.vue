@@ -5,7 +5,10 @@
         <h2>Runs</h2>
         <p>Filtered, paginated run inventory with cost, model and review status.</p>
       </div>
+      <el-button type="primary" @click="quickRunOpen = true">Quick Run</el-button>
     </header>
+
+    <QuickRunDialog v-model="quickRunOpen" :default-profile-id="filters.profileId" />
 
     <div class="runs-toolbar">
       <el-input v-model="filters.keyword" placeholder="Search title" clearable style="max-width: 220px" />
@@ -82,6 +85,9 @@
 import { onMounted, reactive, ref } from "vue";
 import { fetchRuns, type RunSummary } from "../services/runs";
 import { fetchNodes, type NodeItem, type NodeProfile } from "../services/nodes";
+import QuickRunDialog from "./QuickRunDialog.vue";
+
+const quickRunOpen = ref(false);
 
 type FlatProfile = NodeProfile & { nodeName: string };
 
@@ -174,6 +180,13 @@ onMounted(async () => {
 .runs-page {
   display: flex;
   flex-direction: column;
+  gap: 16px;
+}
+
+.runs-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 16px;
 }
 

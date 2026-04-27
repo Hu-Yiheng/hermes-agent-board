@@ -36,6 +36,20 @@ public interface HermesConnector {
 
   void deleteAutomation(NodeConnectionSettings settings, String externalJobId);
 
+  StartRunResult startRun(NodeConnectionSettings settings, StartRunRequest request);
+
+  record StartRunRequest(
+    String input,
+    String instructions
+  ) {
+  }
+
+  record StartRunResult(
+    String externalRunId,
+    String status
+  ) {
+  }
+
   record AutomationCreateRequest(
     String name,
     String schedule,

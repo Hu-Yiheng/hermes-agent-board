@@ -380,6 +380,21 @@ public class RestClientHermesConnector implements HermesConnector {
     delete(settings, "/api/jobs/" + urlEncode(externalJobId));
   }
 
+  @Override
+  public StartRunResult startRun(NodeConnectionSettings settings, StartRunRequest request) {
+    java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+    body.put("input", request.input());
+    if (request.instructions() != null && !request.instructions().isBlank()) {
+      body.put("instructions", request.instructions());
+    }
+    JsonNode response = postJson(settings, "/v1/runs", body);
+    String runId = firstNonBlank(response, "run_id", "runId", "id");
+    if (runId == null) {
+      throw new HermesConnectorException("Hermes accepted the run but did not return a run_id");
+    }
+    return new StartRunResult(runId, defaultIfBlank(firstNonBlank(response, "status"), "started"));
+  }
+
   private String firstScheduleString(JsonNode item) {
     String direct = firstNonBlank(item, "schedule_display", "scheduleDisplay", "cron");
     if (direct != null) {

@@ -114,3 +114,102 @@ export const promoteRun = async (runId: number, payload: PromoteRunPayload = {})
   const { data } = await http.post<PromoteRunResult>(`/runs/${runId}/promote`, payload);
   return data;
 };
+
+export type StartRunPayload = {
+  profileId: number;
+  input: string;
+  instructions?: string;
+};
+
+export type StartRunResult = {
+  nodeId: number;
+  externalRunId: string;
+  status: string;
+};
+
+export const startRun = async (payload: StartRunPayload) => {
+  const { data } = await http.post<StartRunResult>("/runs/start", payload);
+  return data;
+};
+
+export type RunStreamEvent = {
+  event: string;
+  run_id?: string;
+  delta?: string;
+  text?: string;
+  output?: string;
+  usage?: Record<string, number>;
+  timestamp?: number;
+  [key: string]: unknown;
+};
+
+export type RunStreamHandle = {
+  abort: () => void;
+};
+
+export const openRunStream = (
+  nodeId: number,
+  externalRunId: string,
+  accessToken: string,
+  handlers: {
+    onEvent: (event: RunStreamEvent) => void;
+    onError?: (error: unknown) => void;
+    onClose?: () => void;
+  }
+): RunStreamHandle => {
+  const controller = new AbortController();
+  const baseURL = import.meta.env.VITE_API_BASE_URL || "/api";
+  const url = `${baseURL}/runs/stream/${nodeId}/${encodeURIComponent(externalRunId)}`;
+
+  (async () => {
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "text/event-stream"
+        },
+        signal: controller.signal,
+        credentials: "include"
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`Stream HTTP ${response.status}`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          for (const line of block.split("\n")) {
+            if (line.startsWith("data:")) {
+              const payload = line.slice(5).trim();
+              if (!payload) continue;
+              try {
+                handlers.onEvent(JSON.parse(payload) as RunStreamEvent);
+              } catch {
+                handlers.onEvent({ event: "raw", text: payload });
+              }
+            }
+          }
+        }
+      }
+      handlers.onClose?.();
+    } catch (error) {
+      if ((error as Error).name === "AbortError") {
+        handlers.onClose?.();
+      } else {
+        handlers.onError?.(error);
+      }
+    }
+  })();
+
+  return { abort: () => controller.abort() };
+};
