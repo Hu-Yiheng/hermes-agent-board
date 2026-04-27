@@ -51,7 +51,14 @@ public class NodeService {
   public List<NodeResponse> list() {
     return nodeRepository.findAllByOrderByNameAsc()
       .stream()
-      .map(node -> toResponse(node, List.of()))
+      .map(node -> {
+        List<NodeProfileResponse> profiles = profileRepository
+          .findAllByNodeIdOrderByDisplayNameAsc(node.getId())
+          .stream()
+          .map(this::toProfileResponse)
+          .toList();
+        return toResponse(node, profiles);
+      })
       .toList();
   }
 
