@@ -48,3 +48,17 @@ export const fetchAnalytics = async (params: AnalyticsQuery = {}) => {
   const { data } = await http.get<AnalyticsPayload>("/analytics", { params });
   return data;
 };
+
+export type ToolStat = {
+  tool: string;
+  totalCalls: number;
+  failureCount: number;
+  successRate: number;
+  avgDurationMs: number;
+  errorSamples: string[];
+};
+
+export const fetchToolStats = async () => {
+  const { data } = await http.get<ToolStat[]>("/analytics/tools");
+  return data;
+};

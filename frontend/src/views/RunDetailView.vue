@@ -122,6 +122,40 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
+      <el-tab-pane :label="`Scores (${scores.length})`">
+        <div class="score-panel">
+          <div class="score-input">
+            <el-rate v-model="manualScoreValue" :max="5" allow-half show-score :colors="['#f97316', '#facc15', '#22c55e']" />
+            <el-input v-model="manualComment" placeholder="Optional comment" size="small" style="max-width: 320px" />
+            <el-button type="primary" :loading="savingManual" :disabled="manualScoreValue <= 0" @click="submitManual">Save score</el-button>
+          </div>
+          <div class="score-eval">
+            <span class="score-label">LLM-as-judge:</span>
+            <el-button v-for="metric in metrics" :key="metric" :loading="evalRunning === metric" :disabled="evalRunning !== null" @click="runEvaluation(metric)">
+              Evaluate {{ metric }}
+            </el-button>
+            <span class="score-helper">Each evaluation spends ~one Hermes run worth of tokens.</span>
+          </div>
+          <el-table :data="scores" empty-text="No scores yet." size="small">
+            <el-table-column label="Score" width="120">
+              <template #default="{ row }">
+                <strong>{{ Number(row.score).toFixed(1) }}</strong> <small>/5</small>
+              </template>
+            </el-table-column>
+            <el-table-column label="Metric" prop="metric" width="140" />
+            <el-table-column label="Scorer" prop="scorer" width="180" />
+            <el-table-column label="Comment">
+              <template #default="{ row }">
+                <span v-if="row.comment">{{ row.comment }}</span>
+                <span v-else class="run-detail-meta">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="When" width="200">
+              <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
       <el-tab-pane label="Actions">
         <el-alert type="info" show-icon :closable="false">
           Retry / promote / mark root cause flow stubs are wired through the Board and Review APIs. Use those pages for full workflows.
@@ -136,6 +170,65 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { fetchRunDetail, promoteRun, rollbackCheckpoint, type RunDetail } from "../services/runs";
+import { evaluateRun, fetchRunScores, fetchSupportedMetrics, submitRunScore, type RunScore } from "../services/scoring";
+
+const scores = ref<RunScore[]>([]);
+const metrics = ref<string[]>([]);
+const manualScoreValue = ref(0);
+const manualComment = ref("");
+const savingManual = ref(false);
+const evalRunning = ref<string | null>(null);
+
+const loadScores = async () => {
+  const runId = Number(route.params.runId || 0);
+  if (!runId) return;
+  try {
+    const [items, supported] = await Promise.all([
+      fetchRunScores(runId),
+      fetchSupportedMetrics(runId)
+    ]);
+    scores.value = items;
+    metrics.value = supported;
+  } catch {
+    // ignore — endpoint failure shouldn't break the rest of the page
+  }
+};
+
+const submitManual = async () => {
+  const runId = Number(route.params.runId || 0);
+  if (!runId || manualScoreValue.value <= 0) return;
+  savingManual.value = true;
+  try {
+    await submitRunScore(runId, {
+      score: manualScoreValue.value,
+      metric: "manual",
+      comment: manualComment.value || undefined
+    });
+    ElMessage.success("Score saved");
+    manualScoreValue.value = 0;
+    manualComment.value = "";
+    await loadScores();
+  } catch (error: any) {
+    ElMessage.error(`Save failed: ${error?.response?.data?.message || error?.message || "unknown"}`);
+  } finally {
+    savingManual.value = false;
+  }
+};
+
+const runEvaluation = async (metric: string) => {
+  const runId = Number(route.params.runId || 0);
+  if (!runId) return;
+  evalRunning.value = metric;
+  try {
+    const score = await evaluateRun(runId, metric);
+    ElMessage.success(`${metric} score = ${Number(score.score).toFixed(1)}`);
+    await loadScores();
+  } catch (error: any) {
+    ElMessage.error(`Evaluation failed: ${error?.response?.data?.message || error?.message || "unknown"}`);
+  } finally {
+    evalRunning.value = null;
+  }
+};
 
 const router = useRouter();
 const livePolling = ref(false);
@@ -310,7 +403,10 @@ const formatTime = (input: string | null) => {
   return new Date(input).toLocaleString();
 };
 
-onMounted(() => reload());
+onMounted(async () => {
+  await reload();
+  await loadScores();
+});
 </script>
 
 <style scoped>
@@ -344,6 +440,30 @@ onMounted(() => reload());
 .run-detail-meta {
   margin: 4px 0 0;
   color: #6b7c8d;
+  font-size: 12px;
+}
+
+.score-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.score-input,
+.score-eval {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.score-label {
+  font-weight: 600;
+  color: #475569;
+}
+
+.score-helper {
+  color: #94a3b8;
   font-size: 12px;
 }
 

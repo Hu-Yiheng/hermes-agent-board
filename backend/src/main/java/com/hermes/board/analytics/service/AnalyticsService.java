@@ -1,8 +1,12 @@
 package com.hermes.board.analytics.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hermes.board.analytics.domain.MetricSnapshot;
 import com.hermes.board.analytics.repository.MetricSnapshotRepository;
+import com.hermes.board.connector.LocalFsHermesReader;
 import com.hermes.board.memory.repository.MemoryEntryRepository;
+import com.hermes.board.node.domain.Node;
 import com.hermes.board.node.domain.NodeStatus;
 import com.hermes.board.node.repository.NodeRepository;
 import com.hermes.board.node.repository.ProfileRepository;
@@ -35,6 +39,9 @@ public class AnalyticsService {
   private final MemoryEntryRepository memoryEntryRepository;
   private final NodeRepository nodeRepository;
   private final ProfileRepository profileRepository;
+  private final LocalFsHermesReader localFsReader;
+  private final ObjectMapper objectMapper;
+  private final com.hermes.board.shared.config.BudgetService budgetService;
   private final Clock clock;
 
   public AnalyticsService(
@@ -44,6 +51,9 @@ public class AnalyticsService {
     MemoryEntryRepository memoryEntryRepository,
     NodeRepository nodeRepository,
     ProfileRepository profileRepository,
+    LocalFsHermesReader localFsReader,
+    ObjectMapper objectMapper,
+    com.hermes.board.shared.config.BudgetService budgetService,
     Clock clock
   ) {
     this.runRepository = runRepository;
@@ -52,7 +62,71 @@ public class AnalyticsService {
     this.memoryEntryRepository = memoryEntryRepository;
     this.nodeRepository = nodeRepository;
     this.profileRepository = profileRepository;
+    this.localFsReader = localFsReader;
+    this.objectMapper = objectMapper;
+    this.budgetService = budgetService;
     this.clock = clock;
+  }
+
+  @Transactional(readOnly = true)
+  public List<Map<String, Object>> toolStatsPayload() {
+    java.util.Map<String, int[]> aggregate = new java.util.LinkedHashMap<>();
+    java.util.Map<String, Long> totalDurationByTool = new java.util.HashMap<>();
+    java.util.Map<String, java.util.List<String>> samples = new java.util.HashMap<>();
+
+    for (Node node : nodeRepository.findAll()) {
+      String home = nodeFsHome(node);
+      if (home == null || home.isBlank()) {
+        continue;
+      }
+      for (LocalFsHermesReader.ToolStat stat : localFsReader.aggregateToolStats(home)) {
+        int[] bucket = aggregate.computeIfAbsent(stat.tool(), k -> new int[2]);
+        bucket[0] += stat.totalCalls();
+        bucket[1] += stat.failureCount();
+        totalDurationByTool.merge(stat.tool(),
+          stat.avgDurationMs() * (long) stat.totalCalls(), Long::sum);
+        java.util.List<String> existing = samples.computeIfAbsent(stat.tool(), k -> new java.util.ArrayList<>());
+        for (String sample : stat.errorSamples()) {
+          if (existing.size() < 3 && !existing.contains(sample)) {
+            existing.add(sample);
+          }
+        }
+      }
+    }
+
+    List<Map<String, Object>> rows = new java.util.ArrayList<>();
+    for (java.util.Map.Entry<String, int[]> entry : aggregate.entrySet()) {
+      int total = entry.getValue()[0];
+      int failures = entry.getValue()[1];
+      long durationSum = totalDurationByTool.getOrDefault(entry.getKey(), 0L);
+      double successRate = total == 0 ? 0.0 : (total - failures) * 100.0 / total;
+      long avgDuration = total == 0 ? 0L : durationSum / total;
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("tool", entry.getKey());
+      row.put("totalCalls", total);
+      row.put("failureCount", failures);
+      row.put("successRate", BigDecimal.valueOf(successRate).setScale(2, RoundingMode.HALF_UP));
+      row.put("avgDurationMs", avgDuration);
+      row.put("errorSamples", samples.getOrDefault(entry.getKey(), java.util.List.of()));
+      rows.add(row);
+    }
+    rows.sort((a, b) -> Integer.compare(((Number) b.get("totalCalls")).intValue(),
+      ((Number) a.get("totalCalls")).intValue()));
+    return rows;
+  }
+
+  private String nodeFsHome(Node node) {
+    String raw = node.getConnectorConfig();
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode parsed = objectMapper.readTree(raw);
+      JsonNode home = parsed.path("localFsHome");
+      return home.isTextual() ? home.asText() : null;
+    } catch (Exception exception) {
+      return null;
+    }
   }
 
   @Transactional
@@ -230,6 +304,7 @@ public class AnalyticsService {
     payload.put("costTrend", costTrend);
     payload.put("successTrend", successTrend);
     payload.put("generatedAt", LocalDateTime.now(clock).toString());
+    payload.put("budget", budgetService == null ? Map.of() : budgetService.currentBudget());
     return payload;
   }
 

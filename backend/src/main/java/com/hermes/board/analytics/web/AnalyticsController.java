@@ -27,4 +27,10 @@ public class AnalyticsController {
     analyticsService.refreshTodaySnapshot();
     return analyticsService.analyticsPayload(profileId, days);
   }
+
+  @GetMapping("/tools")
+  @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'REVIEWER')")
+  public java.util.List<Map<String, Object>> tools() {
+    return analyticsService.toolStatsPayload();
+  }
 }

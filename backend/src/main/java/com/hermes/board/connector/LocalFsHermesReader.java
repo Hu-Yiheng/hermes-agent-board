@@ -110,6 +110,120 @@ public class LocalFsHermesReader {
     return snapshots;
   }
 
+  public java.util.List<ToolStat> aggregateToolStats(String home) {
+    Path stateDb = Path.of(home, "state.db");
+    if (!Files.exists(stateDb)) {
+      return java.util.List.of();
+    }
+    String url = "jdbc:sqlite:" + stateDb.toAbsolutePath();
+    java.util.Map<String, String> nameByCallId = new java.util.HashMap<>();
+    java.util.Map<String, Long> startByCallId = new java.util.HashMap<>();
+    java.util.Map<String, Stat> aggregate = new java.util.LinkedHashMap<>();
+
+    try (Connection connection = DriverManager.getConnection(url);
+         PreparedStatement statement = connection.prepareStatement(
+           "select role, tool_calls, tool_call_id, content, timestamp from messages "
+             + "where (role = 'assistant' and tool_calls is not null) or role = 'tool' "
+             + "order by session_id, timestamp asc, id asc");
+         ResultSet rs = statement.executeQuery()) {
+      while (rs.next()) {
+        String role = rs.getString("role");
+        if ("assistant".equals(role)) {
+          String toolCalls = rs.getString("tool_calls");
+          long ts = (long) (rs.getDouble("timestamp") * 1000);
+          if (toolCalls == null || toolCalls.isBlank()) {
+            continue;
+          }
+          java.util.regex.Matcher matcher = TOOL_CALL_DETAIL.matcher(toolCalls);
+          while (matcher.find()) {
+            String callId = matcher.group(1);
+            String name = matcher.group(2);
+            nameByCallId.put(callId, name);
+            startByCallId.put(callId, ts);
+          }
+        } else if ("tool".equals(role)) {
+          String callId = rs.getString("tool_call_id");
+          if (callId == null) {
+            continue;
+          }
+          String name = nameByCallId.get(callId);
+          if (name == null) {
+            continue;
+          }
+          String content = rs.getString("content");
+          long ts = (long) (rs.getDouble("timestamp") * 1000);
+          Long start = startByCallId.get(callId);
+          long durationMs = (start != null) ? Math.max(0L, ts - start) : 0L;
+          boolean failed = isFailureResult(content);
+          Stat s = aggregate.computeIfAbsent(name, k -> new Stat());
+          s.total += 1;
+          if (failed) {
+            s.failures += 1;
+            if (s.errorSamples.size() < 3 && content != null) {
+              s.errorSamples.add(content.length() > 200 ? content.substring(0, 200) + "…" : content);
+            }
+          }
+          s.totalDurationMs += durationMs;
+        }
+      }
+    } catch (SQLException exception) {
+      log.warn("Failed aggregating tool stats from {}: {}", stateDb, exception.getMessage());
+    }
+
+    java.util.List<ToolStat> output = new java.util.ArrayList<>(aggregate.size());
+    for (java.util.Map.Entry<String, Stat> entry : aggregate.entrySet()) {
+      Stat s = entry.getValue();
+      long avgMs = s.total == 0 ? 0L : s.totalDurationMs / s.total;
+      double successRate = s.total == 0 ? 0.0 : (s.total - s.failures) * 100.0 / s.total;
+      output.add(new ToolStat(entry.getKey(), s.total, s.failures, successRate, avgMs, java.util.List.copyOf(s.errorSamples)));
+    }
+    output.sort((a, b) -> Integer.compare(b.totalCalls(), a.totalCalls()));
+    return output;
+  }
+
+  private boolean isFailureResult(String content) {
+    if (content == null || content.isBlank()) {
+      return true;
+    }
+    String trimmed = content.strip();
+    if (!trimmed.startsWith("{")) {
+      return false;
+    }
+    String lower = trimmed.toLowerCase();
+    if (lower.contains("\"status\": \"error\"") || lower.contains("\"status\":\"error\"")) {
+      return true;
+    }
+    if (lower.contains("\"success\": false") || lower.contains("\"success\":false")) {
+      return true;
+    }
+    if (lower.contains("traceback (")) {
+      return true;
+    }
+    return false;
+  }
+
+  private static final java.util.regex.Pattern TOOL_CALL_DETAIL =
+    java.util.regex.Pattern.compile(
+      "\"(?:id|call_id)\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"function\"\\s*:\\s*\\{[^}]*?\"name\"\\s*:\\s*\"([^\"]+)\""
+    );
+
+  private static class Stat {
+    int total;
+    int failures;
+    long totalDurationMs;
+    java.util.List<String> errorSamples = new java.util.ArrayList<>();
+  }
+
+  public record ToolStat(
+    String tool,
+    int totalCalls,
+    int failureCount,
+    double successRate,
+    long avgDurationMs,
+    java.util.List<String> errorSamples
+  ) {
+  }
+
   public java.util.Optional<String> readFirstUserPrompt(String home, String sessionId) {
     Path stateDb = Path.of(home, "state.db");
     if (!Files.exists(stateDb) || sessionId == null || sessionId.isBlank()) {

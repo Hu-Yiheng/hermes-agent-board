@@ -73,6 +73,39 @@
       </el-col>
     </el-row>
 
+    <el-card shadow="hover" header="Tool ROI" style="margin-top: 16px">
+      <el-table :data="tools" empty-text="No tool calls observed yet — start a run with localFsHome configured." size="small">
+        <el-table-column prop="tool" label="Tool" min-width="200">
+          <template #default="{ row }">
+            <strong>{{ row.tool }}</strong>
+            <p v-if="row.errorSamples?.length" class="row-meta">
+              <el-tooltip :content="row.errorSamples.join(' | ')" placement="top">
+                <span>last error: {{ row.errorSamples[0].slice(0, 80) }}…</span>
+              </el-tooltip>
+            </p>
+          </template>
+        </el-table-column>
+        <el-table-column label="Calls" prop="totalCalls" width="100" />
+        <el-table-column label="Failures" width="120">
+          <template #default="{ row }">
+            <el-tag v-if="row.failureCount > 0" type="danger" size="small">{{ row.failureCount }}</el-tag>
+            <span v-else>0</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="Success Rate" width="220">
+          <template #default="{ row }">
+            <el-progress :percentage="Number(row.successRate ?? 0)" :stroke-width="10" :status="row.successRate >= 80 ? 'success' : row.successRate >= 50 ? 'warning' : 'exception'" />
+          </template>
+        </el-table-column>
+        <el-table-column label="Avg Duration" width="160">
+          <template #default="{ row }">
+            <span v-if="row.avgDurationMs > 0">{{ formatDuration(row.avgDurationMs) }}</span>
+            <span v-else class="row-meta">—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
     <el-card shadow="hover" header="Daily Detail" style="margin-top: 16px">
       <el-table :data="payload.daily" empty-text="No daily metrics." size="small">
         <el-table-column prop="date" label="Date" width="160" />
@@ -92,7 +125,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { fetchAnalytics, type AnalyticsPayload } from "../services/analytics";
+import { fetchAnalytics, fetchToolStats, type AnalyticsPayload, type ToolStat } from "../services/analytics";
 import { fetchNodes, type NodeItem, type NodeProfile } from "../services/nodes";
 import Chart from "../components/Chart.vue";
 import { dailySuccessOption, dailyVolumeOption, errorCategoryOption } from "../components/chartOptions";
@@ -119,9 +152,24 @@ type FlatProfile = NodeProfile & { nodeName: string };
 
 const payload = ref<AnalyticsPayload>(empty);
 const profiles = ref<FlatProfile[]>([]);
+const tools = ref<ToolStat[]>([]);
 
 const load = async () => {
-  payload.value = await fetchAnalytics({ profileId: filters.profileId, days: filters.days });
+  const [analytics, toolStats] = await Promise.all([
+    fetchAnalytics({ profileId: filters.profileId, days: filters.days }),
+    fetchToolStats()
+  ]);
+  payload.value = analytics;
+  tools.value = toolStats;
+};
+
+const formatDuration = (ms: number) => {
+  if (!ms) return "-";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${Math.round(seconds % 60)}s`;
 };
 
 const loadProfiles = async () => {
@@ -199,5 +247,11 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   font-size: 13px;
+}
+
+.row-meta {
+  margin: 4px 0 0;
+  color: #6b7c8d;
+  font-size: 12px;
 }
 </style>

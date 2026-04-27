@@ -1,4 +1,5 @@
 import { http } from "./http";
+import type { BudgetSummary } from "./budget";
 
 export type ProfileHealthEntry = {
   profileId: number;
@@ -61,6 +62,7 @@ export type OverviewPayload = {
   costTrend: TrendPoint[];
   successTrend: TrendPoint[];
   generatedAt: string;
+  budget: BudgetSummary | Record<string, never>;
 };
 
 export type OverviewQuery = {

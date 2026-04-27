@@ -34,6 +34,36 @@
       </el-col>
     </el-row>
 
+    <el-row v-if="hasBudgetLimits" :gutter="16" class="overview-row">
+      <el-col :span="24">
+        <el-card shadow="hover" header="Budget">
+          <div class="budget-grid">
+            <div v-for="bucket in budgetBuckets" :key="bucket.label" class="budget-bucket">
+              <div class="budget-bucket-head">
+                <span>{{ bucket.label }}</span>
+                <strong>${{ bucket.spend.toFixed(2) }} <small v-if="bucket.limit != null">/ ${{ bucket.limit.toFixed(2) }}</small></strong>
+              </div>
+              <el-progress
+                v-if="bucket.limit != null"
+                :percentage="Math.min(100, Math.round(bucket.utilization ?? 0))"
+                :status="budgetProgressStatus(bucket.utilization)"
+                :stroke-width="14"
+              />
+              <span v-else class="budget-meta">No limit set</span>
+            </div>
+          </div>
+          <el-alert
+            v-if="budgetSeverity !== 'ok'"
+            style="margin-top: 12px"
+            :title="budgetAlertText"
+            :type="budgetAlertType"
+            show-icon
+            :closable="false"
+          />
+        </el-card>
+      </el-col>
+    </el-row>
+
     <el-row :gutter="16" class="overview-row">
       <el-col :span="14">
         <el-card shadow="hover" header="Profile Health">
@@ -158,7 +188,8 @@ const empty: OverviewPayload = {
   liveTicker: [],
   costTrend: [],
   successTrend: [],
-  generatedAt: ""
+  generatedAt: "",
+  budget: {}
 };
 
 const payload = ref<OverviewPayload>(empty);
@@ -180,6 +211,65 @@ const loadProfiles = async () => {
 };
 
 const profileLabel = (profile: FlatProfile) => `${profile.nodeName} · ${profile.displayName}`;
+
+const budgetSummary = computed(() => {
+  const bud = payload.value.budget as any;
+  if (!bud || typeof bud !== "object" || Object.keys(bud).length === 0) {
+    return null;
+  }
+  return bud;
+});
+
+const hasBudgetLimits = computed(() => {
+  const b = budgetSummary.value;
+  if (!b) return false;
+  return b.dailyLimitUsd != null || b.weeklyLimitUsd != null || b.monthlyLimitUsd != null;
+});
+
+const budgetSeverity = computed(() => budgetSummary.value?.severity ?? "ok");
+
+const budgetBuckets = computed(() => {
+  const b = budgetSummary.value;
+  if (!b) return [];
+  return [
+    { label: "Daily", spend: Number(b.dailySpendUsd ?? 0), limit: b.dailyLimitUsd, utilization: b.dailyUtilization == null ? null : Number(b.dailyUtilization) },
+    { label: "Weekly", spend: Number(b.weeklySpendUsd ?? 0), limit: b.weeklyLimitUsd, utilization: b.weeklyUtilization == null ? null : Number(b.weeklyUtilization) },
+    { label: "Monthly", spend: Number(b.monthlySpendUsd ?? 0), limit: b.monthlyLimitUsd, utilization: b.monthlyUtilization == null ? null : Number(b.monthlyUtilization) }
+  ];
+});
+
+const budgetProgressStatus = (utilization: number | null) => {
+  if (utilization == null) return undefined;
+  if (utilization >= 95) return "exception";
+  if (utilization >= 80) return "warning";
+  return "success";
+};
+
+const budgetAlertType = computed(() => {
+  switch (budgetSeverity.value) {
+    case "critical":
+      return "error";
+    case "warning":
+      return "warning";
+    case "notice":
+      return "info";
+    default:
+      return "success";
+  }
+});
+
+const budgetAlertText = computed(() => {
+  switch (budgetSeverity.value) {
+    case "critical":
+      return "Budget critical: spending exceeds the highest configured threshold. Consider pausing crons.";
+    case "warning":
+      return "Budget warning: spending crossed a yellow threshold.";
+    case "notice":
+      return "Budget notice: starting to use up the configured allowance.";
+    default:
+      return "Budget healthy.";
+  }
+});
 
 const successProgressStatus = (value: number) => {
   if (value >= 80) {
@@ -307,6 +397,31 @@ onMounted(async () => {
 .overview-list-meta {
   margin: 4px 0 0;
   color: #64748b;
+  font-size: 12px;
+}
+
+.budget-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.budget-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.budget-bucket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+  color: #475569;
+}
+
+.budget-meta {
+  color: #94a3b8;
   font-size: 12px;
 }
 </style>
